@@ -1,0 +1,21 @@
+#!/bin/bash
+echo "=== SYSTEM & VERSIONS ==="
+sw_vers -productVersion
+sysctl -n hw.memsize | awk '{print "RAM:", $1/1073741824 " GB"}'
+echo "OpenCode: $(which opencode) ($(opencode --version 2>&1))"
+echo "MLX Packages: $(uv pip list --python ~/local-ai/.venv/bin/python 2>/dev/null | grep -iE 'mlx|transformers|huggingface' | tr '\n' ' ')"
+
+echo -e "\n=== STACK STATUS ==="
+~/local-ai/bin/check-ai
+
+echo -e "\n=== DIRECTORY TREE ==="
+ls -la ~/local-ai ~/local-ai/app ~/local-ai/bin ~/.config/opencode
+
+echo -e "\n=== OPENCODE CONFIG (~/.config/opencode/opencode.jsonc) ==="
+cat ~/.config/opencode/opencode.jsonc
+
+echo -e "\n=== START-AI SCRIPT ==="
+cat ~/local-ai/bin/start-ai
+
+echo -e "\n=== RECENT SERVER LOGS (LAST 25 LINES) ==="
+tail -n 25 ~/local-ai/logs/server.log 2>/dev/null || echo "No server.log yet"
