@@ -1,0 +1,9 @@
+#!/bin/bash
+echo "=== Local AI Stack Status ==="
+echo "Models present:"
+for dir in embedder router main-vlm; do
+  count=$(ls -1 ~/local-ai/models/$dir 2>/dev/null | wc -l | tr -d ' ')
+  echo "  - $dir: $count files"
+done
+echo "Port 8080 active: $(lsof -i :8080 >/dev/null 2>&1 && echo 'YES' || echo 'NO (offline)')"
+top -l 1 -s 0 | grep PhysMem
