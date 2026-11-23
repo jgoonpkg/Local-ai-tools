@@ -3,7 +3,11 @@ import sys
 from ddgs import DDGS
 
 def search_web(query: str, max_results: int = 5) -> str:
-    results = DDGS().text(query, max_results=max_results)
+    try:
+        results = DDGS().text(query, max_results=max_results, backend="auto")
+    except Exception as e:
+        return json.dumps({"results": [], "error": str(e)}, indent=2)
+
     cleaned = [
         {
             "title": r.get("title", ""),
