@@ -44,3 +44,13 @@ if __name__ == "__main__":
             ORDER BY v.distance
         """, (blob, k)).fetchall()
         print(json.dumps([{"id": r[0], "source": r[1], "category": r[2], "content": r[3], "distance": round(r[4], 4)} for r in rows], indent=2))
+    elif cmd == "list":
+        limit = int(sys.argv[2]) if len(sys.argv) > 2 else 20
+        rows = conn.execute("SELECT id, source, category, content FROM documents ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        print(json.dumps([{"id": r[0], "source": r[1], "category": r[2], "content": r[3]} for r in rows], indent=2))
+    elif cmd == "delete":
+        mem_id = int(sys.argv[2])
+        conn.execute("DELETE FROM vec_items WHERE rowid = ?", (mem_id,))
+        cur = conn.execute("DELETE FROM documents WHERE id = ?", (mem_id,))
+        conn.commit()
+        print(f"Deleted memory #{mem_id}" if cur.rowcount else f"Memory #{mem_id} not found")
