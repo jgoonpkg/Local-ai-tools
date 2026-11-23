@@ -8,14 +8,27 @@ echo "MLX Packages: $(uv pip list --python ~/local-ai/.venv/bin/python 2>/dev/nu
 echo -e "\n=== STACK STATUS ==="
 ~/local-ai/bin/check-ai
 
+echo -e "\n=== LIVE MODELS (/v1/models) ==="
+curl -s http://localhost:8080/v1/models 2>/dev/null || echo "Server offline"
+
+echo -e "\n=== MEMORY DB & GIT STATUS ==="
+echo "Saved memories: $(sqlite3 ~/local-ai/vectordb/memory.db 'SELECT COUNT(*) FROM documents;' -noheader -list 2>/dev/null || echo 'N/A')"
+git -C ~/local-ai status -s 2>/dev/null
+
 echo -e "\n=== DIRECTORY TREE ==="
 ls -la ~/local-ai ~/local-ai/app ~/local-ai/bin ~/.config/opencode
 
 echo -e "\n=== OPENCODE CONFIG (~/.config/opencode/opencode.jsonc) ==="
 cat ~/.config/opencode/opencode.jsonc
 
+echo -e "\n=== AGENTS.MD (~/.config/opencode/AGENTS.md) ==="
+cat ~/.config/opencode/AGENTS.md
+
 echo -e "\n=== START-AI SCRIPT ==="
 cat ~/local-ai/bin/start-ai
+
+echo -e "\n=== SERVER STARTUP LOG (FIRST 20 LINES) ==="
+head -n 20 ~/local-ai/logs/server.log 2>/dev/null || echo "No server.log yet"
 
 echo -e "\n=== RECENT SERVER LOGS (LAST 25 LINES) ==="
 tail -n 25 ~/local-ai/logs/server.log 2>/dev/null || echo "No server.log yet"
