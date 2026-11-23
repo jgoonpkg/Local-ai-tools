@@ -4,8 +4,8 @@ if lsof -i :8080 >/dev/null 2>&1; then
   exit 0
 fi
 
-echo "Starting unified MLX server (main-vlm + router + embedder) on port 8080..."
-nohup ~/local-ai/.venv/bin/python -m mlx_vlm.server \
+echo "Starting unified MLX server (main-vlm + router + embedder + APC) on port 8080..."
+APC_ENABLED=1 APC_NUM_BLOCKS=64 nohup ~/local-ai/.venv/bin/python -m mlx_vlm.server \
   --host 127.0.0.1 \
   --port 8080 \
   --model-dir ~/local-ai/models \
