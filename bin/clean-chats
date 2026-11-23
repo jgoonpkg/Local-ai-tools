@@ -1,0 +1,27 @@
+#!/bin/bash
+if pgrep -fl '(^|/)opencode($| )' | grep -v 'serve --service' | grep -v 'clean-chats' >/dev/null 2>&1; then
+  echo "Close active OpenCode TUI/CLI sessions before wiping chats."
+  exit 1
+fi
+
+ids=$(opencode session list --format json 2>/dev/null | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+items = data if isinstance(data, list) else data.get("sessions", [])
+for s in items:
+    if isinstance(s, dict) and "id" in s:
+        print(s["id"])
+')
+
+if [ -z "$ids" ]; then
+  echo "No chats to delete."
+  exit 0
+fi
+
+count=0
+while IFS= read -r id; do
+  [ -z "$id" ] && continue
+  opencode session delete "$id" >/dev/null 2>&1 && count=$((count + 1))
+done <<< "$ids"
+
+echo "Deleted $count chat(s)."
