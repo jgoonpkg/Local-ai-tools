@@ -1,4 +1,5 @@
 import json
+import socket
 import sys
 from pathlib import Path
 from mcp.server.mcpserver import MCPServer
@@ -13,6 +14,15 @@ from web_tool import fetch_clean_page as _fetch_clean_page
 from doc_tool import read_pdf as _read_pdf
 
 mcp = MCPServer("local-ai-tools")
+
+def _port_open(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+# --- TOOLS (actions the model can execute) ---
 
 @mcp.tool()
 def save_memory(content: str, source: str = "user", category: str = "general") -> str:
@@ -95,6 +105,46 @@ def fetch_clean_page(url: str, max_chars: int = 6000) -> str:
 def read_pdf(path: str, max_chars: int = 6000, start_page: int = 1, end_page: int | None = None) -> str:
     """Read text from a local PDF file with context-safe truncation."""
     return _read_pdf(path, max_chars, start_page, end_page)
+
+# --- RESOURCES (read-only live data URIs) ---
+
+@mcp.resource("memory://recent")
+def recent_memories_resource() -> str:
+    """Latest 10 memories stored in sqlite-vec."""
+    return list_memories(10)
+
+@mcp.resource("stack://status")
+def stack_status_resource() -> str:
+    """Live local AI stack port and memory DB status."""
+    conn = memory_cli.connect()
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+    finally:
+        conn.close()
+    return json.dumps({
+        "main_vlm_port_8080": _port_open(8080),
+        "router_port_8081": _port_open(8081),
+        "saved_memories": count,
+    }, indent=2)
+
+# --- PROMPTS (reusable workflow templates) ---
+
+@mcp.prompt()
+def research_topic(topic: str) -> str:
+    """Research a topic using search_web + fetch_clean_page and save key takeaways."""
+    return (
+        f"Research '{topic}' using local-ai-tools.search_web, read the best URL with "
+        f"local-ai-tools.fetch_clean_page, summarize the key findings concisely, and ask "
+        f"if I want to save them with local-ai-tools.save_memory."
+    )
+
+@mcp.prompt()
+def second_opinion(question: str) -> str:
+    """Answer a question and compare with Apple's on-device fm CLI."""
+    return (
+        f"Answer this question yourself first, then run `fm respond` via bash to get a "
+        f"second opinion from Apple's on-device model and highlight any differences:\n\n{question}"
+    )
 
 if __name__ == "__main__":
     mcp.run()
