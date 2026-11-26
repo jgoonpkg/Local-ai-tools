@@ -1,0 +1,100 @@
+import json
+import sys
+from pathlib import Path
+from mcp.server.mcpserver import MCPServer
+
+APP_DIR = Path(__file__).resolve().parent
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+
+import memory_cli
+from search_tool import search_web as _search_web
+from web_tool import fetch_clean_page as _fetch_clean_page
+from doc_tool import read_pdf as _read_pdf
+
+mcp = MCPServer("local-ai-tools")
+
+@mcp.tool()
+def save_memory(content: str, source: str = "user", category: str = "general") -> str:
+    """Save a persistent note or decision to local sqlite-vec memory."""
+    conn = memory_cli.connect()
+    try:
+        blob = memory_cli.get_embedding(content)
+        cur = conn.execute(
+            "INSERT INTO documents(source, category, content) VALUES (?, ?, ?)",
+            (source, category, content),
+        )
+        conn.execute(
+            "INSERT INTO vec_items(rowid, embedding) VALUES (?, ?)",
+            (cur.lastrowid, blob),
+        )
+        conn.commit()
+        return f"Saved memory #{cur.lastrowid} [{category}]"
+    finally:
+        conn.close()
+
+@mcp.tool()
+def search_memory(query: str, k: int = 5) -> str:
+    """Search persistent local sqlite-vec memory semantically."""
+    conn = memory_cli.connect()
+    try:
+        blob = memory_cli.get_embedding(query)
+        rows = conn.execute("""
+            SELECT d.id, d.source, d.category, d.content, v.distance
+            FROM vec_items v
+            JOIN documents d ON d.id = v.rowid
+            WHERE v.embedding MATCH ? AND k = ?
+            ORDER BY v.distance
+        """, (blob, k)).fetchall()
+        return json.dumps(
+            [{"id": r[0], "source": r[1], "category": r[2], "content": r[3], "distance": round(r[4], 4)} for r in rows],
+            indent=2,
+        )
+    finally:
+        conn.close()
+
+@mcp.tool()
+def list_memories(limit: int = 20) -> str:
+    """List recent saved memories from local sqlite-vec."""
+    conn = memory_cli.connect()
+    try:
+        rows = conn.execute(
+            "SELECT id, source, category, content FROM documents ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        return json.dumps(
+            [{"id": r[0], "source": r[1], "category": r[2], "content": r[3]} for r in rows],
+            indent=2,
+        )
+    finally:
+        conn.close()
+
+@mcp.tool()
+def delete_memory(memory_id: int) -> str:
+    """Delete a saved memory from local sqlite-vec by ID."""
+    conn = memory_cli.connect()
+    try:
+        conn.execute("DELETE FROM vec_items WHERE rowid = ?", (memory_id,))
+        cur = conn.execute("DELETE FROM documents WHERE id = ?", (memory_id,))
+        conn.commit()
+        return f"Deleted memory #{memory_id}" if cur.rowcount else f"Memory #{memory_id} not found"
+    finally:
+        conn.close()
+
+@mcp.tool()
+def search_web(query: str, max_results: int = 5) -> str:
+    """Search the web using Tavily with ddgs fallback."""
+    return _search_web(query, max_results)
+
+@mcp.tool()
+def fetch_clean_page(url: str, max_chars: int = 6000) -> str:
+    """Fetch a webpage as clean Markdown without HTML bloat."""
+    return _fetch_clean_page(url, max_chars)
+
+@mcp.tool()
+def read_pdf(path: str, max_chars: int = 6000, start_page: int = 1, end_page: int | None = None) -> str:
+    """Read text from a local PDF file with context-safe truncation."""
+    return _read_pdf(path, max_chars, start_page, end_page)
+
+if __name__ == "__main__":
+    mcp.run()
