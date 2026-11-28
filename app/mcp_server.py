@@ -15,8 +15,6 @@ from web_tool import fetch_clean_page as _fetch_clean_page
 from doc_tool import read_pdf as _read_pdf
 
 mcp = MCPServer("local-ai-tools")
-ANYTYPE_BASE = "http://127.0.0.1:31009/v1"
-DEFAULT_ANYTYPE_SPACE = "bafyreiekylx4jjpfmeilsf7iwti37njiqkwszi5fapccobn5hmvkmbhc7a.3r3zxmgilotu7"
 
 def _port_open(port: int) -> bool:
     try:
@@ -24,25 +22,6 @@ def _port_open(port: int) -> bool:
             return True
     except OSError:
         return False
-
-def _anytype_request(path: str, method: str = "GET", body: dict | None = None) -> dict:
-    key_file = Path.home() / ".config" / "opencode" / "anytype.key"
-    if not key_file.exists():
-        return {"error": "Missing ~/.config/opencode/anytype.key"}
-    key = key_file.read_text(encoding="utf-8").strip()
-    data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(
-        f"{ANYTYPE_BASE}{path}",
-        data=data,
-        method=method,
-        headers={
-            "Authorization": f"Bearer {key}",
-            "Anytype-Version": "2025-11-08",
-            "Content-Type": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        return json.loads(resp.read().decode("utf-8"))
 
 # --- TOOLS ---
 
@@ -128,68 +107,6 @@ def read_pdf(path: str, max_chars: int = 6000, start_page: int = 1, end_page: in
     """Read text from a local PDF file with context-safe truncation."""
     return _read_pdf(path, max_chars, start_page, end_page)
 
-@mcp.tool()
-def anytype_search(query: str = "", limit: int = 10) -> str:
-    """Search objects in the local Anytype robloxideas space (requires Anytype Desktop running)."""
-    try:
-        res = _anytype_request(f"/spaces/{DEFAULT_ANYTYPE_SPACE}/search?limit={limit}", method="POST", body={"query": query})
-        items = [
-            {
-                "id": o.get("id", ""),
-                "name": o.get("name", ""),
-                "type": (o.get("type") or {}).get("key", ""),
-                "snippet": (o.get("snippet") or "")[:200],
-            }
-            for o in res.get("data", [])
-        ]
-        return json.dumps(items, indent=2)
-    except Exception as e:
-        return json.dumps({"error": str(e)})
-
-@mcp.tool()
-def anytype_read_page(object_id: str, max_chars: int = 6000) -> str:
-    """Read the full content of an Anytype object/page by ID from robloxideas."""
-    try:
-        res = _anytype_request(f"/spaces/{DEFAULT_ANYTYPE_SPACE}/objects/{object_id}")
-        obj = res.get("object", res)
-        text = obj.get("markdown") or obj.get("body") or json.dumps(obj, indent=2)
-        if len(text) > max_chars:
-            return text[:max_chars] + "\n...[truncated for context limit]"
-        return text
-    except Exception as e:
-        return f"Error: {e}"
-
-@mcp.tool()
-def anytype_create_page(name: str, body: str, type_key: str = "page") -> str:
-    """Create a new page or task in the Anytype robloxideas space."""
-    try:
-        res = _anytype_request(
-            f"/spaces/{DEFAULT_ANYTYPE_SPACE}/objects",
-            method="POST",
-            body={"name": name, "body": body, "type_key": type_key},
-        )
-        obj = res.get("object", res)
-        return json.dumps({"id": obj.get("id", ""), "name": obj.get("name", name), "status": "created"}, indent=2)
-    except Exception as e:
-        return json.dumps({"error": str(e)})
-
-@mcp.tool()
-def anytype_update_page(object_id: str, markdown: str, name: str | None = None) -> str:
-    """Update an existing Anytype page's markdown body (and optionally its title) in robloxideas."""
-    try:
-        payload = {"markdown": markdown}
-        if name:
-            payload["name"] = name
-        res = _anytype_request(
-            f"/spaces/{DEFAULT_ANYTYPE_SPACE}/objects/{object_id}",
-            method="PATCH",
-            body=payload,
-        )
-        obj = res.get("object", res)
-        return json.dumps({"id": obj.get("id", object_id), "name": obj.get("name", ""), "status": "updated"}, indent=2)
-    except Exception as e:
-        return json.dumps({"error": str(e)})
-
 # --- RESOURCES ---
 
 @mcp.resource("memory://recent")
@@ -208,7 +125,6 @@ def stack_status_resource() -> str:
     return json.dumps({
         "main_vlm_port_8080": _port_open(8080),
         "router_port_8081": _port_open(8081),
-        "anytype_port_31009": _port_open(31009),
         "saved_memories": count,
     }, indent=2)
 
