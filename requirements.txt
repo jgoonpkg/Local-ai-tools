@@ -1,0 +1,6 @@
+mlx-vlm
+sqlite-vec
+trafilatura
+ddgs
+pypdf
+mcp
