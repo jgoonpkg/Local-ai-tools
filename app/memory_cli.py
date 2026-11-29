@@ -1,9 +1,10 @@
-import sys, json, sqlite3, struct, urllib.request
+import os, sys, json, sqlite3, struct, urllib.request
+from pathlib import Path
 import sqlite_vec
 
-DB_PATH = "/Users/admin/local-ai/vectordb/memory.db"
-EMBED_URL = "http://localhost:8080/v1/embeddings"
-EMBED_MODEL = "/Users/admin/local-ai/models/embedder"
+DB_PATH = os.environ.get("LOCAL_AI_DB", str(Path.home() / "local-ai" / "vectordb" / "memory.db"))
+EMBED_URL = os.environ.get("EMBED_URL", "http://localhost:8080/v1/embeddings")
+EMBED_MODEL = os.environ.get("EMBED_MODEL", str(Path.home() / "local-ai" / "models" / "embedder"))
 
 def get_embedding(text: str):
     req = urllib.request.Request(
