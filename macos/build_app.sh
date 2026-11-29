@@ -9,6 +9,7 @@ APP="LocalAI.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/LocalAI"
+[ -f "AppIcon.icns" ] && cp "AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 cat << 'PLIST' > "$APP/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
@@ -25,6 +26,8 @@ cat << 'PLIST' > "$APP/Contents/Info.plist"
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
     <string>0.1.0</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>LSUIElement</key>
     <true/>
 </dict>

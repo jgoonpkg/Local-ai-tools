@@ -20,7 +20,7 @@ struct LocalAIApp: App {
             MenuBarContentView(manager: manager)
                 .onAppear { delegate.manager = manager }
         } label: {
-            Label("Local AI", systemImage: menuBarIcon)
+            Image(nsImage: menuBarStatusImage)
         }
         .menuBarExtraStyle(.window)
 
@@ -30,10 +30,29 @@ struct LocalAIApp: App {
         .defaultSize(width: 620, height: 640)
     }
 
-    private var menuBarIcon: String {
-        if manager.mainStatus == .online { return "cpu.fill" }
-        if manager.mainStatus == .loading || manager.routerStatus == .loading { return "ellipsis.circle" }
-        return "cpu"
+    private var menuBarStatusImage: NSImage {
+        let size = NSSize(width: 22, height: 18)
+        let img = NSImage(size: size, flipped: false) { _ in
+            if let sym = NSImage(systemSymbolName: "cpu", accessibilityDescription: "Local AI") {
+                let cfg = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+                let tinted = sym.withSymbolConfiguration(cfg)
+                NSColor.labelColor.set()
+                tinted?.draw(in: NSRect(x: 1, y: 2, width: 15, height: 15))
+            }
+            let dotColor: NSColor
+            if manager.mainStatus == .online {
+                dotColor = .systemGreen
+            } else if manager.mainStatus == .loading || manager.routerStatus == .loading {
+                dotColor = .systemOrange
+            } else {
+                dotColor = .systemGray
+            }
+            dotColor.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 15, y: 11, width: 6, height: 6)).fill()
+            return true
+        }
+        img.isTemplate = false
+        return img
     }
 }
 
