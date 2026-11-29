@@ -5,3 +5,6 @@ models/
 vectordb/
 bin/opencode
 __pycache__/
+
+macos/.build/
+macos/LocalAI.app/
