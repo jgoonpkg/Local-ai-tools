@@ -3,7 +3,7 @@ from pathlib import Path
 import sqlite_vec
 
 DB_PATH = os.environ.get("LOCAL_AI_DB", str(Path.home() / "local-ai" / "vectordb" / "memory.db"))
-EMBED_URL = os.environ.get("EMBED_URL", "http://localhost:8080/v1/embeddings")
+EMBED_URL = os.environ.get("EMBED_URL", "http://localhost:8082/v1/embeddings")
 EMBED_MODEL = os.environ.get("EMBED_MODEL", str(Path.home() / "local-ai" / "models" / "embedder"))
 
 def get_embedding(text: str):

@@ -5,7 +5,8 @@ for dir in embedder router main-vlm; do
   count=$(ls -1 ~/local-ai/models/$dir 2>/dev/null | wc -l | tr -d ' ')
   echo "  - $dir: $count files"
 done
-echo "Port 8080 (main+embed) active: $(lsof -i :8080 >/dev/null 2>&1 && echo 'YES' || echo 'NO (offline)')"
-echo "Port 8081 (router) active:     $(lsof -i :8081 >/dev/null 2>&1 && echo 'YES' || echo 'NO (offline)')"
-echo "Logs: server.log=$(du -h ~/local-ai/logs/server.log 2>/dev/null | cut -f1 | tr -d ' '), router.log=$(du -h ~/local-ai/logs/router.log 2>/dev/null | cut -f1 | tr -d ' ')"
+echo "Port 8080 (main-vlm) active: $(lsof -i :8080 >/dev/null 2>&1 && echo 'YES' || echo 'NO (offline)')"
+echo "Port 8081 (router)   active: $(lsof -i :8081 >/dev/null 2>&1 && echo 'YES' || echo 'NO (offline)')"
+echo "Port 8082 (embedder) active: $(lsof -i :8082 >/dev/null 2>&1 && echo 'YES' || echo 'NO (offline)')"
+echo "Logs: server=$(du -h ~/local-ai/logs/server.log 2>/dev/null | cut -f1 | tr -d ' '), router=$(du -h ~/local-ai/logs/router.log 2>/dev/null | cut -f1 | tr -d ' '), embedder=$(du -h ~/local-ai/logs/embedder.log 2>/dev/null | cut -f1 | tr -d ' ')"
 top -l 1 -s 0 | grep PhysMem

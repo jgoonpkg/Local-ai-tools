@@ -230,6 +230,7 @@ def stack_status_resource() -> str:
     return json.dumps({
         "main_vlm_port_8080": _port_open(8080),
         "router_port_8081": _port_open(8081),
+        "embedder_port_8082": _port_open(8082),
         "saved_memories": count,
     }, indent=2)
 

@@ -8,17 +8,8 @@ rotate_log() {
 
 if ! lsof -i :8080 >/dev/null 2>&1; then
   rotate_log ~/local-ai/logs/server.log
-  echo "Starting main MLX server (main-vlm + embedder + APC) on port 8080..."
-  APC_ENABLED=1 APC_NUM_BLOCKS=64 nohup ~/local-ai/.venv/bin/python -m mlx_vlm.server \
-    --host 127.0.0.1 \
-    --port 8080 \
-    --model ~/local-ai/models/main-vlm \
-    --embedding-model ~/local-ai/models/embedder \
-    --max-kv-size 24576 \
-    --kv-bits 4 \
-    --thinking-budget 1024 \
-    --max-num-seqs 1 \
-    > ~/local-ai/logs/server.log 2>&1 &
+  echo "Starting main MLX server (main-vlm + APC) on port 8080..."
+  APC_ENABLED=1 APC_NUM_BLOCKS=64 nohup ~/local-ai/.venv/bin/python -m mlx_vlm.server     --host 127.0.0.1     --port 8080     --model ~/local-ai/models/main-vlm     --max-kv-size 24576     --kv-bits 4     --thinking-budget 1024     --max-num-seqs 1     > ~/local-ai/logs/server.log 2>&1 &
   echo $! > ~/local-ai/logs/server.pid
 else
   echo "Main MLX server already running on port 8080."
@@ -27,24 +18,27 @@ fi
 if ! lsof -i :8081 >/dev/null 2>&1; then
   rotate_log ~/local-ai/logs/router.log
   echo "Starting router MLX server on port 8081..."
-  nohup ~/local-ai/.venv/bin/python -m mlx_vlm.server \
-    --host 127.0.0.1 \
-    --port 8081 \
-    --model ~/local-ai/models/router \
-    --max-kv-size 8192 \
-    --max-num-seqs 1 \
-    > ~/local-ai/logs/router.log 2>&1 &
+  nohup ~/local-ai/.venv/bin/python -m mlx_vlm.server     --host 127.0.0.1     --port 8081     --model ~/local-ai/models/router     --max-kv-size 8192     --max-num-seqs 1     > ~/local-ai/logs/router.log 2>&1 &
   echo $! > ~/local-ai/logs/router.pid
 else
   echo "Router MLX server already running on port 8081."
 fi
 
+if ! lsof -i :8082 >/dev/null 2>&1; then
+  rotate_log ~/local-ai/logs/embedder.log
+  echo "Starting embedder MLX server on port 8082..."
+  nohup ~/local-ai/.venv/bin/python -m mlx_vlm.server     --host 127.0.0.1     --port 8082     --embedding-model ~/local-ai/models/embedder     > ~/local-ai/logs/embedder.log 2>&1 &
+  echo $! > ~/local-ai/logs/embedder.pid
+else
+  echo "Embedder MLX server already running on port 8082."
+fi
+
 for i in {1..15}; do
-  if curl -s http://localhost:8080/health >/dev/null 2>&1 && curl -s http://localhost:8081/health >/dev/null 2>&1; then
-    echo "Ready! Main PID $(cat ~/local-ai/logs/server.pid 2>/dev/null) (:8080) | Router PID $(cat ~/local-ai/logs/router.pid 2>/dev/null) (:8081)"
+  if curl -s http://localhost:8080/health >/dev/null 2>&1 && curl -s http://localhost:8081/health >/dev/null 2>&1 && curl -s http://localhost:8082/health >/dev/null 2>&1; then
+    echo "Ready! Main (:8080) | Router (:8081) | Embedder (:8082)"
     exit 0
   fi
   sleep 1
 done
 
-echo "Servers started in background—check ~/local-ai/logs/server.log and router.log if not ready yet."
+echo "Servers started in background—check ~/local-ai/logs/ if not ready yet."
