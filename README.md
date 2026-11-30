@@ -24,4 +24,4 @@ A lightweight, zero-Docker local AI toolkit and MCP server (`local-ai-tools`) fo
    .venv/bin/python app/init_db.py
    ```
 
-3. Set `EMBED_URL` / `EMBED_MODEL` env vars if your embedding server isn't on `http://localhost:8080/v1/embeddings`.
+3. Set `EMBED_URL` / `EMBED_MODEL` env vars if your embedding server isn't on `http://localhost:8082/v1/embeddings`.

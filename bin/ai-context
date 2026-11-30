@@ -9,7 +9,11 @@ echo -e "\n=== STACK STATUS ==="
 ~/local-ai/bin/check-ai
 
 echo -e "\n=== LIVE MODELS (/v1/models) ==="
-curl -s http://localhost:8080/v1/models 2>/dev/null || echo "Server offline"
+for port in 8080 8081 8082; do
+  echo "--- :$port ---"
+  curl -s http://localhost:$port/v1/models 2>/dev/null || echo "Offline"
+  echo ""
+done
 
 echo -e "\n=== MEMORY DB & GIT STATUS ==="
 echo "Saved memories: $(sqlite3 ~/local-ai/vectordb/memory.db 'SELECT COUNT(*) FROM documents;' -noheader -list 2>/dev/null || echo 'N/A')"
