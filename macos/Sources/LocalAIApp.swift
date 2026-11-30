@@ -42,7 +42,7 @@ struct LocalAIApp: App {
             let dotColor: NSColor
             if manager.mainStatus == .online {
                 dotColor = .systemGreen
-            } else if manager.mainStatus == .loading || manager.routerStatus == .loading {
+            } else if manager.mainStatus == .loading || manager.routerStatus == .loading || manager.embedderStatus == .loading {
                 dotColor = .systemOrange
             } else {
                 dotColor = .systemGray
@@ -74,9 +74,12 @@ struct MenuBarContentView: View {
 
             Divider()
 
-            statusRow(title: "Main + Embedder (:\(manager.mainPort))", status: manager.mainStatus)
+            statusRow(title: "Main Model (:\(manager.mainPort))", status: manager.mainStatus)
             if manager.routerEnabled {
                 statusRow(title: "Decision Router (:\(manager.routerPort))", status: manager.routerStatus)
+            }
+            if manager.embedEnabled {
+                statusRow(title: "Embedder (:\(manager.embedPort))", status: manager.embedderStatus)
             }
 
             if !manager.statusMessage.isEmpty {
@@ -88,11 +91,11 @@ struct MenuBarContentView: View {
             HStack(spacing: 8) {
                 Button("Start") { manager.startStack() }
                     .buttonStyle(.borderedProminent)
-                    .disabled(manager.mainStatus == .online && (!manager.routerEnabled || manager.routerStatus == .online))
+                    .disabled(manager.mainStatus == .online && (!manager.routerEnabled || manager.routerStatus == .online) && (!manager.embedEnabled || manager.embedderStatus == .online))
 
                 Button("Stop") { manager.stopStack() }
                     .buttonStyle(.bordered)
-                    .disabled(manager.mainStatus == .offline && manager.routerStatus == .offline)
+                    .disabled(manager.mainStatus == .offline && manager.routerStatus == .offline && manager.embedderStatus == .offline)
 
                 Spacer()
 

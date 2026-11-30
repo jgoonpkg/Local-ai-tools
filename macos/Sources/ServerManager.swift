@@ -23,8 +23,14 @@ public final class ServerManager: ObservableObject {
     @Published public var mainModel: String = UserDefaults.standard.string(forKey: "lai_main_model") ?? "~/local-ai/models/main-vlm" {
         didSet { UserDefaults.standard.set(mainModel, forKey: "lai_main_model") }
     }
+    @Published public var embedEnabled: Bool = UserDefaults.standard.object(forKey: "lai_embed_on") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(embedEnabled, forKey: "lai_embed_on") }
+    }
     @Published public var embedModel: String = UserDefaults.standard.string(forKey: "lai_embed_model") ?? "~/local-ai/models/embedder" {
         didSet { UserDefaults.standard.set(embedModel, forKey: "lai_embed_model") }
+    }
+    @Published public var embedPort: String = UserDefaults.standard.string(forKey: "lai_embed_port") ?? "8082" {
+        didSet { UserDefaults.standard.set(embedPort, forKey: "lai_embed_port") }
     }
     @Published public var mainPort: String = UserDefaults.standard.string(forKey: "lai_main_port") ?? "8080" {
         didSet { UserDefaults.standard.set(mainPort, forKey: "lai_main_port") }
@@ -63,12 +69,14 @@ public final class ServerManager: ObservableObject {
     // Live State
     @Published public var mainStatus: ServerStatus = .offline
     @Published public var routerStatus: ServerStatus = .offline
+    @Published public var embedderStatus: ServerStatus = .offline
     @Published public var statusMessage: String = ""
     @Published public var selectedLogTab: String = "server"
     @Published public var logTailText: String = ""
 
     public var didStartMain: Bool = false
     public var didStartRouter: Bool = false
+    public var didStartEmbedder: Bool = false
     private var pollTimer: Timer? = nil
 
     public init() {
@@ -109,12 +117,16 @@ public final class ServerManager: ObservableObject {
         let mPort = mainPort
         let rPort = routerPort
         let rOn = routerEnabled
+        let ePort = embedPort
+        let eOn = embedEnabled
         Task {
             let mUp = await checkHealth(port: mPort)
             let rUp = rOn ? await checkHealth(port: rPort) : false
+            let eUp = eOn ? await checkHealth(port: ePort) : false
             await MainActor.run {
                 self.mainStatus = mUp ? .online : (self.isPidAlive("server") ? .loading : .offline)
                 self.routerStatus = !rOn ? .offline : (rUp ? .online : (self.isPidAlive("router") ? .loading : .offline))
+                self.embedderStatus = !eOn ? .offline : (eUp ? .online : (self.isPidAlive("embedder") ? .loading : .offline))
                 self.refreshLogTail()
             }
         }
@@ -150,8 +162,6 @@ public final class ServerManager: ObservableObject {
         if mainStatus == .offline {
             var args = ["-m", serverModule, "--host", "127.0.0.1", "--port", mainPort.trimmingCharacters(in: .whitespaces), "--model", expand(mainModel)]
             if serverModule == "mlx_vlm.server" {
-                let emb = expand(embedModel)
-                if !emb.isEmpty { args += ["--embedding-model", emb] }
                 if !mainKVSize.isEmpty { args += ["--max-kv-size", mainKVSize] }
                 if !kvBits.isEmpty { args += ["--kv-bits", kvBits] }
                 if !thinkingBudget.isEmpty { args += ["--thinking-budget", thinkingBudget] }
@@ -177,6 +187,16 @@ public final class ServerManager: ObservableObject {
             if spawnServer(name: "router", python: py, args: rArgs, env: ProcessInfo.processInfo.environment) {
                 didStartRouter = true
                 routerStatus = .loading
+            }
+        }
+        if embedEnabled && embedderStatus == .offline {
+            let emb = expand(embedModel)
+            if !emb.isEmpty {
+                let eArgs = ["-m", serverModule, "--host", "127.0.0.1", "--port", embedPort.trimmingCharacters(in: .whitespaces), "--embedding-model", emb]
+                if spawnServer(name: "embedder", python: py, args: eArgs, env: ProcessInfo.processInfo.environment) {
+                    didStartEmbedder = true
+                    embedderStatus = .loading
+                }
             }
         }
         statusMessage = "Starting servers..."
@@ -213,6 +233,10 @@ public final class ServerManager: ObservableObject {
         if !onlyIfStartedByApp || didStartRouter {
             stopServer(name: "router")
             didStartRouter = false
+        }
+        if !onlyIfStartedByApp || didStartEmbedder {
+            stopServer(name: "embedder")
+            didStartEmbedder = false
         }
         statusMessage = "Stopped."
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.refreshStatus() }

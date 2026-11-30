@@ -39,7 +39,7 @@ struct SettingsView: View {
                     .padding(8)
                 }
 
-                GroupBox("Main Model & Embedder (Local Path or HF Repo ID)") {
+                GroupBox("Main Model (Local Path or HF Repo ID)") {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Text("Main Model:")
@@ -48,17 +48,6 @@ struct SettingsView: View {
                                 .textFieldStyle(.roundedBorder)
                             Button("Browse...") {
                                 manager.pickFolder(title: "Select Main Model Folder") { manager.mainModel = $0 }
-                            }
-                        }
-                        if manager.serverModule == "mlx_vlm.server" {
-                            HStack {
-                                Text("Embedder:")
-                                    .frame(width: 110, alignment: .trailing)
-                                TextField("Optional (blank = none)", text: $manager.embedModel)
-                                    .textFieldStyle(.roundedBorder)
-                                Button("Browse...") {
-                                    manager.pickFolder(title: "Select Embedder Model Folder") { manager.embedModel = $0 }
-                                }
                             }
                         }
                         HStack {
@@ -121,15 +110,41 @@ struct SettingsView: View {
                     .padding(8)
                 }
 
+                GroupBox("Embedding Model") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle("Enable Embedder Server", isOn: $manager.embedEnabled)
+                        if manager.embedEnabled {
+                            HStack {
+                                Text("Embedder Model:")
+                                    .frame(width: 110, alignment: .trailing)
+                                TextField("~/local-ai/models/embedder", text: $manager.embedModel)
+                                    .textFieldStyle(.roundedBorder)
+                                Button("Browse...") {
+                                    manager.pickFolder(title: "Select Embedder Model Folder") { manager.embedModel = $0 }
+                                }
+                            }
+                            HStack {
+                                Text("Port:")
+                                    .frame(width: 110, alignment: .trailing)
+                                TextField("8082", text: $manager.embedPort)
+                                    .textFieldStyle(.roundedBorder)
+                                    .frame(width: 80)
+                            }
+                        }
+                    }
+                    .padding(8)
+                }
+
                 GroupBox("Live Logs") {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Picker("Log", selection: $manager.selectedLogTab) {
                                 Text("server.log").tag("server")
                                 Text("router.log").tag("router")
+                                Text("embedder.log").tag("embedder")
                             }
                             .pickerStyle(.segmented)
-                            .frame(width: 200)
+                            .frame(width: 270)
                             .onChange(of: manager.selectedLogTab) { _ in manager.refreshLogTail() }
                             Spacer()
                             Button("Refresh") { manager.refreshLogTail() }
