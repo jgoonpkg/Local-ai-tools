@@ -6,6 +6,41 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                GroupBox("Profiles, Network & Lifecycle") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Text("Presets:")
+                                .frame(width: 110, alignment: .trailing)
+                            Button("Full 3-Port") { manager.applyPreset("full") }
+                            Button("Light Mode") { manager.applyPreset("light") }
+                            Button("Main 32K") { manager.applyPreset("max") }
+                            Spacer()
+                            Button("Save Custom") { manager.saveCustomProfile() }
+                            Button("Load Custom") { manager.loadCustomProfile() }
+                                .disabled(!manager.hasCustomProfile)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        HStack(spacing: 16) {
+                            Toggle("Auto-start on launch", isOn: $manager.autoStartOnLaunch)
+                            Toggle("Stop servers on quit", isOn: $manager.stopOnQuit)
+                        }
+                        .padding(.leading, 118)
+
+                        HStack {
+                            Toggle("Allow LAN connections (bind 0.0.0.0)", isOn: $manager.allowLAN)
+                            if manager.allowLAN, let ip = manager.localIPAddress() {
+                                Text("LAN IP: \(ip)")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.leading, 118)
+                    }
+                    .padding(8)
+                }
+
                 GroupBox("Runtime & Backend") {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
@@ -13,9 +48,7 @@ struct SettingsView: View {
                                 .frame(width: 110, alignment: .trailing)
                             TextField("~/local-ai/.venv/bin/python", text: $manager.pythonPath)
                                 .textFieldStyle(.roundedBorder)
-                            Button("Browse...") {
-                                manager.pickFile(title: "Select Python Executable") { manager.pythonPath = $0 }
-                            }
+                            Button("Browse...") { manager.pickFile(title: "Select Python Executable") { manager.pythonPath = $0 } }
                         }
                         HStack {
                             Text("Server Module:")
@@ -31,9 +64,7 @@ struct SettingsView: View {
                                 .frame(width: 110, alignment: .trailing)
                             TextField("~/local-ai/logs", text: $manager.logsDir)
                                 .textFieldStyle(.roundedBorder)
-                            Button("Browse...") {
-                                manager.pickFolder(title: "Select Logs Folder") { manager.logsDir = $0 }
-                            }
+                            Button("Browse...") { manager.pickFolder(title: "Select Logs Folder") { manager.logsDir = $0 } }
                         }
                     }
                     .padding(8)
@@ -46,34 +77,28 @@ struct SettingsView: View {
                                 .frame(width: 110, alignment: .trailing)
                             TextField("~/local-ai/models/main-vlm", text: $manager.mainModel)
                                 .textFieldStyle(.roundedBorder)
-                            Button("Browse...") {
-                                manager.pickFolder(title: "Select Main Model Folder") { manager.mainModel = $0 }
-                            }
+                            Button("Browse...") { manager.pickFolder(title: "Select Main Model Folder") { manager.mainModel = $0 } }
                         }
                         HStack {
                             Text("Port:")
                                 .frame(width: 110, alignment: .trailing)
-                            TextField("8080", text: $manager.mainPort)
-                                .textFieldStyle(.roundedBorder)
-                                .frame(width: 80)
+                            TextField("8080", text: $manager.mainPort).textFieldStyle(.roundedBorder).frame(width: 80)
                             if manager.serverModule == "mlx_vlm.server" {
                                 Text("KV Size:")
-                                TextField("24576", text: $manager.mainKVSize)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 70)
+                                TextField("24576", text: $manager.mainKVSize).textFieldStyle(.roundedBorder).frame(width: 70)
                                 Text("KV Bits:")
-                                TextField("4", text: $manager.kvBits)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 45)
+                                TextField("4", text: $manager.kvBits).textFieldStyle(.roundedBorder).frame(width: 45)
                                 Text("Think:")
-                                TextField("1024", text: $manager.thinkingBudget)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 60)
+                                TextField("1024", text: $manager.thinkingBudget).textFieldStyle(.roundedBorder).frame(width: 60)
                             }
                         }
+                        HStack {
+                            Text("Extra Flags:")
+                                .frame(width: 110, alignment: .trailing)
+                            TextField("Optional (e.g. --draft-model ...)", text: $manager.mainExtraFlags).textFieldStyle(.roundedBorder)
+                        }
                         if manager.serverModule == "mlx_vlm.server" {
-                            Toggle("Enable APC (Prefix Cache, 64 blocks)", isOn: $manager.apcEnabled)
-                                .padding(.leading, 118)
+                            Toggle("Enable APC (Prefix Cache, 64 blocks)", isOn: $manager.apcEnabled).padding(.leading, 118)
                         }
                     }
                     .padding(8)
@@ -86,24 +111,22 @@ struct SettingsView: View {
                             HStack {
                                 Text("Router Model:")
                                     .frame(width: 110, alignment: .trailing)
-                                TextField("~/local-ai/models/router", text: $manager.routerModel)
-                                    .textFieldStyle(.roundedBorder)
-                                Button("Browse...") {
-                                    manager.pickFolder(title: "Select Router Model Folder") { manager.routerModel = $0 }
-                                }
+                                TextField("~/local-ai/models/router", text: $manager.routerModel).textFieldStyle(.roundedBorder)
+                                Button("Browse...") { manager.pickFolder(title: "Select Router Model Folder") { manager.routerModel = $0 } }
                             }
                             HStack {
                                 Text("Port:")
                                     .frame(width: 110, alignment: .trailing)
-                                TextField("8081", text: $manager.routerPort)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 80)
+                                TextField("8081", text: $manager.routerPort).textFieldStyle(.roundedBorder).frame(width: 80)
                                 if manager.serverModule == "mlx_vlm.server" {
                                     Text("KV Size:")
-                                    TextField("8192", text: $manager.routerKVSize)
-                                        .textFieldStyle(.roundedBorder)
-                                        .frame(width: 70)
+                                    TextField("8192", text: $manager.routerKVSize).textFieldStyle(.roundedBorder).frame(width: 70)
                                 }
+                            }
+                            HStack {
+                                Text("Extra Flags:")
+                                    .frame(width: 110, alignment: .trailing)
+                                TextField("Optional CLI flags", text: $manager.routerExtraFlags).textFieldStyle(.roundedBorder)
                             }
                         }
                     }
@@ -117,18 +140,18 @@ struct SettingsView: View {
                             HStack {
                                 Text("Embedder Model:")
                                     .frame(width: 110, alignment: .trailing)
-                                TextField("~/local-ai/models/embedder", text: $manager.embedModel)
-                                    .textFieldStyle(.roundedBorder)
-                                Button("Browse...") {
-                                    manager.pickFolder(title: "Select Embedder Model Folder") { manager.embedModel = $0 }
-                                }
+                                TextField("~/local-ai/models/embedder", text: $manager.embedModel).textFieldStyle(.roundedBorder)
+                                Button("Browse...") { manager.pickFolder(title: "Select Embedder Model Folder") { manager.embedModel = $0 } }
                             }
                             HStack {
                                 Text("Port:")
                                     .frame(width: 110, alignment: .trailing)
-                                TextField("8082", text: $manager.embedPort)
-                                    .textFieldStyle(.roundedBorder)
-                                    .frame(width: 80)
+                                TextField("8082", text: $manager.embedPort).textFieldStyle(.roundedBorder).frame(width: 80)
+                            }
+                            HStack {
+                                Text("Extra Flags:")
+                                    .frame(width: 110, alignment: .trailing)
+                                TextField("Optional CLI flags", text: $manager.embedExtraFlags).textFieldStyle(.roundedBorder)
                             }
                         }
                     }
@@ -148,21 +171,25 @@ struct SettingsView: View {
                             .onChange(of: manager.selectedLogTab) { _ in manager.refreshLogTail() }
                             Spacer()
                             Button("Refresh") { manager.refreshLogTail() }
+                            Button("Clear") { manager.clearCurrentLog() }
+                            Button("Open in Finder") { manager.openLogsInFinder() }
                         }
+                        .controlSize(.small)
                         ScrollView {
                             Text(manager.logTailText)
                                 .font(.system(.caption, design: .monospaced))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)
                         }
-                        .frame(height: 140)
+                        .frame(height: 160)
                         .padding(6)
-                        .background(Color.black.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                        .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
                     }
                     .padding(8)
                 }
             }
             .padding(16)
         }
+        .frame(minWidth: 620, minHeight: 620)
     }
 }

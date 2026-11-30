@@ -1,11 +1,32 @@
 import AppKit
 import Foundation
 import Combine
+import Darwin
 
 public enum ServerStatus: String {
     case offline = "Offline"
     case loading = "Loading..."
     case online = "Online"
+}
+
+public struct StackProfile: Codable {
+    public var mainModel: String
+    public var mainPort: String
+    public var mainKVSize: String
+    public var kvBits: String
+    public var thinkingBudget: String
+    public var apcEnabled: Bool
+    public var mainExtraFlags: String
+    public var routerEnabled: Bool
+    public var routerModel: String
+    public var routerPort: String
+    public var routerKVSize: String
+    public var routerExtraFlags: String
+    public var embedEnabled: Bool
+    public var embedModel: String
+    public var embedPort: String
+    public var embedExtraFlags: String
+    public var allowLAN: Bool
 }
 
 public final class ServerManager: ObservableObject {
@@ -19,18 +40,9 @@ public final class ServerManager: ObservableObject {
         didSet { UserDefaults.standard.set(logsDir, forKey: "lai_logs_dir") }
     }
 
-    // Main + Embedder
+    // Main
     @Published public var mainModel: String = UserDefaults.standard.string(forKey: "lai_main_model") ?? "~/local-ai/models/main-vlm" {
         didSet { UserDefaults.standard.set(mainModel, forKey: "lai_main_model") }
-    }
-    @Published public var embedEnabled: Bool = UserDefaults.standard.object(forKey: "lai_embed_on") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(embedEnabled, forKey: "lai_embed_on") }
-    }
-    @Published public var embedModel: String = UserDefaults.standard.string(forKey: "lai_embed_model") ?? "~/local-ai/models/embedder" {
-        didSet { UserDefaults.standard.set(embedModel, forKey: "lai_embed_model") }
-    }
-    @Published public var embedPort: String = UserDefaults.standard.string(forKey: "lai_embed_port") ?? "8082" {
-        didSet { UserDefaults.standard.set(embedPort, forKey: "lai_embed_port") }
     }
     @Published public var mainPort: String = UserDefaults.standard.string(forKey: "lai_main_port") ?? "8080" {
         didSet { UserDefaults.standard.set(mainPort, forKey: "lai_main_port") }
@@ -47,8 +59,11 @@ public final class ServerManager: ObservableObject {
     @Published public var apcEnabled: Bool = UserDefaults.standard.object(forKey: "lai_apc") as? Bool ?? true {
         didSet { UserDefaults.standard.set(apcEnabled, forKey: "lai_apc") }
     }
+    @Published public var mainExtraFlags: String = UserDefaults.standard.string(forKey: "lai_main_flags") ?? "" {
+        didSet { UserDefaults.standard.set(mainExtraFlags, forKey: "lai_main_flags") }
+    }
 
-    // Decision / Router
+    // Router
     @Published public var routerEnabled: Bool = UserDefaults.standard.object(forKey: "lai_router_on") as? Bool ?? true {
         didSet { UserDefaults.standard.set(routerEnabled, forKey: "lai_router_on") }
     }
@@ -61,7 +76,31 @@ public final class ServerManager: ObservableObject {
     @Published public var routerKVSize: String = UserDefaults.standard.string(forKey: "lai_router_kv") ?? "8192" {
         didSet { UserDefaults.standard.set(routerKVSize, forKey: "lai_router_kv") }
     }
+    @Published public var routerExtraFlags: String = UserDefaults.standard.string(forKey: "lai_router_flags") ?? "" {
+        didSet { UserDefaults.standard.set(routerExtraFlags, forKey: "lai_router_flags") }
+    }
 
+    // Embedder
+    @Published public var embedEnabled: Bool = UserDefaults.standard.object(forKey: "lai_embed_on") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(embedEnabled, forKey: "lai_embed_on") }
+    }
+    @Published public var embedModel: String = UserDefaults.standard.string(forKey: "lai_embed_model") ?? "~/local-ai/models/embedder" {
+        didSet { UserDefaults.standard.set(embedModel, forKey: "lai_embed_model") }
+    }
+    @Published public var embedPort: String = UserDefaults.standard.string(forKey: "lai_embed_port") ?? "8082" {
+        didSet { UserDefaults.standard.set(embedPort, forKey: "lai_embed_port") }
+    }
+    @Published public var embedExtraFlags: String = UserDefaults.standard.string(forKey: "lai_embed_flags") ?? "" {
+        didSet { UserDefaults.standard.set(embedExtraFlags, forKey: "lai_embed_flags") }
+    }
+
+    // Lifecycle & Network
+    @Published public var allowLAN: Bool = UserDefaults.standard.bool(forKey: "lai_allow_lan") {
+        didSet { UserDefaults.standard.set(allowLAN, forKey: "lai_allow_lan") }
+    }
+    @Published public var autoStartOnLaunch: Bool = UserDefaults.standard.bool(forKey: "lai_auto_start") {
+        didSet { UserDefaults.standard.set(autoStartOnLaunch, forKey: "lai_auto_start") }
+    }
     @Published public var stopOnQuit: Bool = UserDefaults.standard.bool(forKey: "lai_stop_quit") {
         didSet { UserDefaults.standard.set(stopOnQuit, forKey: "lai_stop_quit") }
     }
@@ -71,6 +110,7 @@ public final class ServerManager: ObservableObject {
     @Published public var routerStatus: ServerStatus = .offline
     @Published public var embedderStatus: ServerStatus = .offline
     @Published public var statusMessage: String = ""
+    @Published public var memorySummary: String = ""
     @Published public var selectedLogTab: String = "server"
     @Published public var logTailText: String = ""
 
@@ -79,10 +119,18 @@ public final class ServerManager: ObservableObject {
     public var didStartEmbedder: Bool = false
     private var pollTimer: Timer? = nil
 
+    public var bindHost: String { allowLAN ? "0.0.0.0" : "127.0.0.1" }
+    public var hasCustomProfile: Bool { UserDefaults.standard.data(forKey: "lai_custom_profile") != nil }
+
     public init() {
         refreshStatus()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             self?.refreshStatus()
+        }
+        if autoStartOnLaunch {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.startStack()
+            }
         }
     }
 
@@ -91,13 +139,8 @@ public final class ServerManager: ObservableObject {
         return t.hasPrefix("~") ? (t as NSString).expandingTildeInPath : t
     }
 
-    private func pidFile(_ name: String) -> String {
-        expand(logsDir) + "/\(name).pid"
-    }
-
-    private func logFile(_ name: String) -> String {
-        expand(logsDir) + "/\(name).log"
-    }
+    private func pidFile(_ name: String) -> String { expand(logsDir) + "/\(name).pid" }
+    private func logFile(_ name: String) -> String { expand(logsDir) + "/\(name).log" }
 
     private func isPidAlive(_ name: String) -> Bool {
         guard let str = try? String(contentsOfFile: pidFile(name), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
@@ -113,12 +156,41 @@ public final class ServerManager: ObservableObject {
         return (resp as? HTTPURLResponse)?.statusCode == 200
     }
 
+    public func localIPAddress() -> String? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+        for ptr in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let addr = ptr.pointee
+            guard addr.ifa_addr.pointee.sa_family == UInt8(AF_INET) else { continue }
+            let name = String(cString: addr.ifa_name)
+            guard name.hasPrefix("en") else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            getnameinfo(addr.ifa_addr, socklen_t(addr.ifa_addr.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
+            let ip = String(cString: host)
+            if !ip.isEmpty && ip != "127.0.0.1" { return ip }
+        }
+        return nil
+    }
+
+    private func readMemorySummary() -> String {
+        let total = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
+        var stats = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
+        let res = withUnsafeMutablePointer(to: &stats) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+            }
+        }
+        guard res == KERN_SUCCESS else { return String(format: "%.0f GB RAM", total) }
+        let pageSize = Double(vm_kernel_page_size)
+        let usedBytes = Double(stats.active_count + stats.wire_count + stats.compressor_page_count) * pageSize
+        return String(format: "RAM: %.1f / %.0f GB", usedBytes / 1_073_741_824.0, total)
+    }
+
     public func refreshStatus() {
-        let mPort = mainPort
-        let rPort = routerPort
-        let rOn = routerEnabled
-        let ePort = embedPort
-        let eOn = embedEnabled
+        let mPort = mainPort, rPort = routerPort, rOn = routerEnabled, ePort = embedPort, eOn = embedEnabled
+        let mem = readMemorySummary()
         Task {
             let mUp = await checkHealth(port: mPort)
             let rUp = rOn ? await checkHealth(port: rPort) : false
@@ -127,6 +199,7 @@ public final class ServerManager: ObservableObject {
                 self.mainStatus = mUp ? .online : (self.isPidAlive("server") ? .loading : .offline)
                 self.routerStatus = !rOn ? .offline : (rUp ? .online : (self.isPidAlive("router") ? .loading : .offline))
                 self.embedderStatus = !eOn ? .offline : (eUp ? .online : (self.isPidAlive("embedder") ? .loading : .offline))
+                self.memorySummary = mem
                 self.refreshLogTail()
             }
         }
@@ -138,8 +211,20 @@ public final class ServerManager: ObservableObject {
             self.logTailText = "No log file at \(path)"
             return
         }
-        let lines = content.components(separatedBy: .newlines)
-        self.logTailText = lines.suffix(60).joined(separator: "\n")
+        self.logTailText = content.components(separatedBy: .newlines).suffix(60).joined(separator: "\n")
+    }
+
+    public func clearCurrentLog() {
+        let path = logFile(selectedLogTab)
+        try? "".write(toFile: path, atomically: true, encoding: .utf8)
+        refreshLogTail()
+        statusMessage = "Cleared \(selectedLogTab).log"
+    }
+
+    public func openLogsInFinder() {
+        let dir = expand(logsDir)
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(URL(fileURLWithPath: dir))
     }
 
     private func rotateLogIfNeeded(_ path: String) {
@@ -150,57 +235,158 @@ public final class ServerManager: ObservableObject {
         }
     }
 
-    public func startStack() {
+    private func splitFlags(_ raw: String) -> [String] {
+        raw.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+    }
+
+    public func startMain() {
         let py = expand(pythonPath)
-        guard FileManager.default.isExecutableFile(atPath: py) else {
-            statusMessage = "Python not found at \(py)"
+        guard FileManager.default.isExecutableFile(atPath: py) else { statusMessage = "Python not found at \(py)"; return }
+        try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
+        guard mainStatus == .offline else { return }
+        var args = ["-m", serverModule, "--host", bindHost, "--port", mainPort.trimmingCharacters(in: .whitespaces), "--model", expand(mainModel)]
+        if serverModule == "mlx_vlm.server" {
+            if !mainKVSize.isEmpty { args += ["--max-kv-size", mainKVSize] }
+            if !kvBits.isEmpty { args += ["--kv-bits", kvBits] }
+            if !thinkingBudget.isEmpty { args += ["--thinking-budget", thinkingBudget] }
+            args += ["--max-num-seqs", "1"]
+        }
+        args += splitFlags(mainExtraFlags)
+        var env = ProcessInfo.processInfo.environment
+        if apcEnabled && serverModule == "mlx_vlm.server" {
+            env["APC_ENABLED"] = "1"
+            env["APC_NUM_BLOCKS"] = "64"
+        }
+        if spawnServer(name: "server", python: py, args: args, env: env) {
+            didStartMain = true
+            mainStatus = .loading
+            statusMessage = "Starting Main (:\(mainPort))..."
+        }
+    }
+
+    public func stopMain() {
+        stopServer(name: "server")
+        didStartMain = false
+        mainStatus = .offline
+    }
+
+    public func startRouter() {
+        let py = expand(pythonPath)
+        guard FileManager.default.isExecutableFile(atPath: py) else { statusMessage = "Python not found at \(py)"; return }
+        try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
+        guard routerEnabled && routerStatus == .offline else { return }
+        var args = ["-m", serverModule, "--host", bindHost, "--port", routerPort.trimmingCharacters(in: .whitespaces), "--model", expand(routerModel)]
+        if serverModule == "mlx_vlm.server" {
+            if !routerKVSize.isEmpty { args += ["--max-kv-size", routerKVSize] }
+            args += ["--max-num-seqs", "1"]
+        }
+        args += splitFlags(routerExtraFlags)
+        if spawnServer(name: "router", python: py, args: args, env: ProcessInfo.processInfo.environment) {
+            didStartRouter = true
+            routerStatus = .loading
+            statusMessage = "Starting Router (:\(routerPort))..."
+        }
+    }
+
+    public func stopRouter() {
+        stopServer(name: "router")
+        didStartRouter = false
+        routerStatus = .offline
+    }
+
+    public func startEmbedder() {
+        let py = expand(pythonPath)
+        guard FileManager.default.isExecutableFile(atPath: py) else { statusMessage = "Python not found at \(py)"; return }
+        try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
+        let emb = expand(embedModel)
+        guard embedEnabled && embedderStatus == .offline && !emb.isEmpty else { return }
+        var args = ["-m", serverModule, "--host", bindHost, "--port", embedPort.trimmingCharacters(in: .whitespaces), "--embedding-model", emb]
+        args += splitFlags(embedExtraFlags)
+        if spawnServer(name: "embedder", python: py, args: args, env: ProcessInfo.processInfo.environment) {
+            didStartEmbedder = true
+            embedderStatus = .loading
+            statusMessage = "Starting Embedder (:\(embedPort))..."
+        }
+    }
+
+    public func stopEmbedder() {
+        stopServer(name: "embedder")
+        didStartEmbedder = false
+        embedderStatus = .offline
+    }
+
+    public func startStack() {
+        startMain()
+        if routerEnabled { startRouter() }
+        if embedEnabled { startEmbedder() }
+        statusMessage = "Starting enabled servers..."
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.refreshStatus() }
+    }
+
+    public func stopStack(onlyIfStartedByApp: Bool = false) {
+        if !onlyIfStartedByApp || didStartMain { stopMain() }
+        if !onlyIfStartedByApp || didStartRouter { stopRouter() }
+        if !onlyIfStartedByApp || didStartEmbedder { stopEmbedder() }
+        statusMessage = "Stopped."
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.refreshStatus() }
+    }
+
+    public func applyPreset(_ mode: String) {
+        switch mode {
+        case "full":
+            routerEnabled = true
+            embedEnabled = true
+            mainKVSize = "24576"
+            startStack()
+            statusMessage = "Preset: Full 3-Port Stack"
+        case "light":
+            routerEnabled = true
+            embedEnabled = true
+            stopMain()
+            startRouter()
+            startEmbedder()
+            statusMessage = "Preset: Light Mode (Router + Embedder)"
+        case "max":
+            routerEnabled = false
+            embedEnabled = false
+            mainKVSize = "32768"
+            stopRouter()
+            stopEmbedder()
+            startMain()
+            statusMessage = "Preset: Main Only (32K KV)"
+        default:
+            break
+        }
+    }
+
+    public func saveCustomProfile() {
+        let p = StackProfile(
+            mainModel: mainModel, mainPort: mainPort, mainKVSize: mainKVSize, kvBits: kvBits,
+            thinkingBudget: thinkingBudget, apcEnabled: apcEnabled, mainExtraFlags: mainExtraFlags,
+            routerEnabled: routerEnabled, routerModel: routerModel, routerPort: routerPort,
+            routerKVSize: routerKVSize, routerExtraFlags: routerExtraFlags,
+            embedEnabled: embedEnabled, embedModel: embedModel, embedPort: embedPort,
+            embedExtraFlags: embedExtraFlags, allowLAN: allowLAN
+        )
+        if let data = try? JSONEncoder().encode(p) {
+            UserDefaults.standard.set(data, forKey: "lai_custom_profile")
+            statusMessage = "Saved Custom Profile"
+        }
+    }
+
+    public func loadCustomProfile() {
+        guard let data = UserDefaults.standard.data(forKey: "lai_custom_profile"),
+              let p = try? JSONDecoder().decode(StackProfile.self, from: data) else {
+            statusMessage = "No saved custom profile yet"
             return
         }
-        let logs = expand(logsDir)
-        try? FileManager.default.createDirectory(atPath: logs, withIntermediateDirectories: true)
-
-        if mainStatus == .offline {
-            var args = ["-m", serverModule, "--host", "127.0.0.1", "--port", mainPort.trimmingCharacters(in: .whitespaces), "--model", expand(mainModel)]
-            if serverModule == "mlx_vlm.server" {
-                if !mainKVSize.isEmpty { args += ["--max-kv-size", mainKVSize] }
-                if !kvBits.isEmpty { args += ["--kv-bits", kvBits] }
-                if !thinkingBudget.isEmpty { args += ["--thinking-budget", thinkingBudget] }
-                args += ["--max-num-seqs", "1"]
-            }
-            var env = ProcessInfo.processInfo.environment
-            if apcEnabled && serverModule == "mlx_vlm.server" {
-                env["APC_ENABLED"] = "1"
-                env["APC_NUM_BLOCKS"] = "64"
-            }
-            if spawnServer(name: "server", python: py, args: args, env: env) {
-                didStartMain = true
-                mainStatus = .loading
-            }
-        }
-
-        if routerEnabled && routerStatus == .offline {
-            var rArgs = ["-m", serverModule, "--host", "127.0.0.1", "--port", routerPort.trimmingCharacters(in: .whitespaces), "--model", expand(routerModel)]
-            if serverModule == "mlx_vlm.server" {
-                if !routerKVSize.isEmpty { rArgs += ["--max-kv-size", routerKVSize] }
-                rArgs += ["--max-num-seqs", "1"]
-            }
-            if spawnServer(name: "router", python: py, args: rArgs, env: ProcessInfo.processInfo.environment) {
-                didStartRouter = true
-                routerStatus = .loading
-            }
-        }
-        if embedEnabled && embedderStatus == .offline {
-            let emb = expand(embedModel)
-            if !emb.isEmpty {
-                let eArgs = ["-m", serverModule, "--host", "127.0.0.1", "--port", embedPort.trimmingCharacters(in: .whitespaces), "--embedding-model", emb]
-                if spawnServer(name: "embedder", python: py, args: eArgs, env: ProcessInfo.processInfo.environment) {
-                    didStartEmbedder = true
-                    embedderStatus = .loading
-                }
-            }
-        }
-        statusMessage = "Starting servers..."
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.refreshStatus() }
+        mainModel = p.mainModel; mainPort = p.mainPort; mainKVSize = p.mainKVSize; kvBits = p.kvBits
+        thinkingBudget = p.thinkingBudget; apcEnabled = p.apcEnabled; mainExtraFlags = p.mainExtraFlags
+        routerEnabled = p.routerEnabled; routerModel = p.routerModel; routerPort = p.routerPort
+        routerKVSize = p.routerKVSize; routerExtraFlags = p.routerExtraFlags
+        embedEnabled = p.embedEnabled; embedModel = p.embedModel; embedPort = p.embedPort
+        embedExtraFlags = p.embedExtraFlags; allowLAN = p.allowLAN
+        statusMessage = "Loaded Custom Profile"
     }
 
     private func spawnServer(name: String, python: String, args: [String], env: [String: String]) -> Bool {
@@ -208,7 +394,6 @@ public final class ServerManager: ObservableObject {
         rotateLogIfNeeded(logPath)
         FileManager.default.createFile(atPath: logPath, contents: nil)
         guard let handle = FileHandle(forWritingAtPath: logPath) else { return false }
-
         let p = Process()
         p.executableURL = URL(fileURLWithPath: python)
         p.arguments = args
@@ -223,23 +408,6 @@ public final class ServerManager: ObservableObject {
             statusMessage = "Failed to start \(name): \(error.localizedDescription)"
             return false
         }
-    }
-
-    public func stopStack(onlyIfStartedByApp: Bool = false) {
-        if !onlyIfStartedByApp || didStartMain {
-            stopServer(name: "server")
-            didStartMain = false
-        }
-        if !onlyIfStartedByApp || didStartRouter {
-            stopServer(name: "router")
-            didStartRouter = false
-        }
-        if !onlyIfStartedByApp || didStartEmbedder {
-            stopServer(name: "embedder")
-            didStartEmbedder = false
-        }
-        statusMessage = "Stopped."
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.refreshStatus() }
     }
 
     private func stopServer(name: String) {
@@ -258,9 +426,7 @@ public final class ServerManager: ObservableObject {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url {
-            assign(url.path)
-        }
+        if panel.runModal() == .OK, let url = panel.url { assign(url.path) }
     }
 
     public func pickFile(title: String, assign: @escaping (String) -> Void) {
@@ -270,8 +436,6 @@ public final class ServerManager: ObservableObject {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url {
-            assign(url.path)
-        }
+        if panel.runModal() == .OK, let url = panel.url { assign(url.path) }
     }
 }

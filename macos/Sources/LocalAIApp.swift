@@ -27,7 +27,7 @@ struct LocalAIApp: App {
         Window("Local AI Stack Settings", id: "settings") {
             SettingsView(manager: manager)
         }
-        .defaultSize(width: 620, height: 640)
+        .defaultSize(width: 660, height: 700)
     }
 
     private var menuBarStatusImage: NSImage {
@@ -40,7 +40,7 @@ struct LocalAIApp: App {
                 tinted?.draw(in: NSRect(x: 1, y: 2, width: 15, height: 15))
             }
             let dotColor: NSColor
-            if manager.mainStatus == .online {
+            if manager.mainStatus == .online || manager.routerStatus == .online || manager.embedderStatus == .online {
                 dotColor = .systemGreen
             } else if manager.mainStatus == .loading || manager.routerStatus == .loading || manager.embedderStatus == .loading {
                 dotColor = .systemOrange
@@ -61,26 +61,51 @@ struct MenuBarContentView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Local AI Stack")
                     .font(.headline)
                 Spacer()
+                if !manager.memorySummary.isEmpty {
+                    Text(manager.memorySummary)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(.secondary)
+                }
                 Button(action: { manager.refreshStatus() }) {
                     Image(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(.plain)
             }
 
+            if manager.allowLAN, let ip = manager.localIPAddress() {
+                Text("LAN Enabled · \(ip)")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.orange)
+            }
+
             Divider()
 
-            statusRow(title: "Main Model (:\(manager.mainPort))", status: manager.mainStatus)
+            statusRow(title: "Main Model (:\(manager.mainPort))", status: manager.mainStatus,
+                      onStart: { manager.startMain() }, onStop: { manager.stopMain() })
             if manager.routerEnabled {
-                statusRow(title: "Decision Router (:\(manager.routerPort))", status: manager.routerStatus)
+                statusRow(title: "Router (:\(manager.routerPort))", status: manager.routerStatus,
+                          onStart: { manager.startRouter() }, onStop: { manager.stopRouter() })
             }
             if manager.embedEnabled {
-                statusRow(title: "Embedder (:\(manager.embedPort))", status: manager.embedderStatus)
+                statusRow(title: "Embedder (:\(manager.embedPort))", status: manager.embedderStatus,
+                          onStart: { manager.startEmbedder() }, onStop: { manager.stopEmbedder() })
             }
+
+            HStack(spacing: 6) {
+                Button("Full") { manager.applyPreset("full") }
+                Button("Light") { manager.applyPreset("light") }
+                Button("Max 32K") { manager.applyPreset("max") }
+                if manager.hasCustomProfile {
+                    Button("Custom") { manager.loadCustomProfile() }
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
 
             if !manager.statusMessage.isEmpty {
                 Text(manager.statusMessage)
@@ -89,11 +114,11 @@ struct MenuBarContentView: View {
             }
 
             HStack(spacing: 8) {
-                Button("Start") { manager.startStack() }
+                Button("Start All") { manager.startStack() }
                     .buttonStyle(.borderedProminent)
                     .disabled(manager.mainStatus == .online && (!manager.routerEnabled || manager.routerStatus == .online) && (!manager.embedEnabled || manager.embedderStatus == .online))
 
-                Button("Stop") { manager.stopStack() }
+                Button("Stop All") { manager.stopStack() }
                     .buttonStyle(.bordered)
                     .disabled(manager.mainStatus == .offline && manager.routerStatus == .offline && manager.embedderStatus == .offline)
 
@@ -109,7 +134,7 @@ struct MenuBarContentView: View {
             Divider()
 
             HStack {
-                Toggle("Stop servers on quit", isOn: $manager.stopOnQuit)
+                Toggle("Stop on quit", isOn: $manager.stopOnQuit)
                     .font(.caption)
                 Spacer()
                 Button("Quit") { NSApplication.shared.terminate(nil) }
@@ -119,11 +144,11 @@ struct MenuBarContentView: View {
             }
         }
         .padding(14)
-        .frame(width: 310)
+        .frame(width: 330)
     }
 
-    private func statusRow(title: String, status: ServerStatus) -> some View {
-        HStack {
+    private func statusRow(title: String, status: ServerStatus, onStart: @escaping () -> Void, onStop: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
             Circle()
                 .fill(status == .online ? Color.green : (status == .loading ? Color.orange : Color.gray.opacity(0.5)))
                 .frame(width: 8, height: 8)
@@ -133,6 +158,12 @@ struct MenuBarContentView: View {
             Text(status.rawValue)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            Button(action: status == .offline ? onStart : onStop) {
+                Image(systemName: status == .offline ? "play.fill" : "stop.fill")
+                    .font(.caption2)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
         }
     }
 }
