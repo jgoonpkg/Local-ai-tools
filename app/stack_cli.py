@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+CONFIG_VERSION = 1
+DEFAULT_CONFIG_PATH = Path(os.environ.get("LOCAL_AI_CONFIG", "~/.config/local-ai/stack.json")).expanduser()
+DEFAULT_BASE = Path(os.environ.get("LOCAL_AI_HOME", "~/local-ai")).expanduser()
+
+
+@dataclass
+class ProcessSpec:
+    name: str
+    port: int
+    cmd: list[str]
+    env: dict[str, str] = field(default_factory=dict)
+
+
+def default_config() -> dict:
+    return {
+        "version": CONFIG_VERSION,
+        "backend": "auto",  # auto | mlx | llama_cpp | external
+        "allow_lan": False,
+        "ctx": 24576,
+        "router_ctx": 8192,
+        "ngl": 99,
+        "kv_bits": "4",
+        "thinking_budget": "1024",
+        "apc": True,
+        "logs_dir": str(DEFAULT_BASE / "logs"),
+        "main": {"enabled": True, "port": 8080, "model": str(DEFAULT_BASE / "models/main-vlm")},
+        "router": {"enabled": True, "port": 8081, "model": str(DEFAULT_BASE / "models/router")},
+        "embedder": {"enabled": True, "port": 8082, "model": str(DEFAULT_BASE / "models/embedder")},
+        "external": {"url": "http://127.0.0.1:11434/v1", "ollama_context_length": 24576},
+    }
+
+
+def load_config(path: Path = DEFAULT_CONFIG_PATH) -> dict:
+    if not path.exists():
+        return default_config()
+    data = json.loads(path.read_text())
+    if not isinstance(data, dict) or data.get("version") != CONFIG_VERSION:
+        raise ValueError(f"Unsupported stack.json version: {data.get('version')!r} (expected {CONFIG_VERSION})")
+    merged = default_config()
+    merged.update(data)
+    for k in ("main", "router", "embedder", "external"):
+        if isinstance(data.get(k), dict):
+            merged[k] = {**merged[k], **data[k]}
+    return merged
+
+
+def save_config(cfg: dict, path: Path = DEFAULT_CONFIG_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cfg, indent=2) + "\n")
+    os.replace(tmp, path)
+
+
+def resolve_backend(os_name: str, arch: str, requested: str) -> str:
+    if requested != "auto":
+        return requested
+    if os_name == "Darwin" and arch in ("arm64", "aarch64"):
+        return "mlx"
+    return "llama_cpp"
+
+
+def plan_processes(
+    os_name: str,
+    arch: str,
+    cfg: dict,
+    python_exe: str | None = None,
+) -> tuple[str, list[ProcessSpec]]:
+    backend = resolve_backend(os_name, arch, cfg.get("backend", "auto"))
+    if backend == "external":
+        return backend, []
+
+    bind_host = "0.0.0.0" if cfg.get("allow_lan") else "127.0.0.1"
+    py = python_exe or str(DEFAULT_BASE / ".venv/bin/python")
+    ctx = int(cfg.get("ctx", 24576))
+    r_ctx = int(cfg.get("router_ctx", 8192))
+    ngl = int(cfg.get("ngl", 99))
+    specs: list[ProcessSpec] = []
+
+    def expand(p: str) -> str:
+        return str(Path(p).expanduser())
+
+    if backend == "mlx":
+        if cfg["main"].get("enabled", True):
+            cmd = [
+                py, "-m", "mlx_vlm.server", "--host", bind_host,
+                "--port", str(cfg["main"]["port"]),
+                "--model", expand(cfg["main"]["model"]),
+                "--max-kv-size", str(ctx),
+                "--kv-bits", str(cfg.get("kv_bits", "4")),
+                "--thinking-budget", str(cfg.get("thinking_budget", "1024")),
+                "--max-num-seqs", "1",
+            ]
+            env = {"APC_ENABLED": "1", "APC_NUM_BLOCKS": "64"} if cfg.get("apc", True) else {}
+            specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd, env))
+        if cfg["router"].get("enabled", True):
+            cmd = [
+                py, "-m", "mlx_vlm.server", "--host", bind_host,
+                "--port", str(cfg["router"]["port"]),
+                "--model", expand(cfg["router"]["model"]),
+                "--max-kv-size", str(r_ctx),
+                "--max-num-seqs", "1",
+            ]
+            specs.append(ProcessSpec("router", int(cfg["router"]["port"]), cmd))
+        if cfg["embedder"].get("enabled", True):
+            cmd = [
+                py, "-m", "mlx_vlm.server", "--host", bind_host,
+                "--port", str(cfg["embedder"]["port"]),
+                "--embedding-model", expand(cfg["embedder"]["model"]),
+            ]
+            specs.append(ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd))
+        return backend, specs
+
+    if backend == "llama_cpp":
+        if cfg["main"].get("enabled", True):
+            cmd = [
+                "llama-server", "--host", bind_host,
+                "--port", str(cfg["main"]["port"]),
+                "-m", expand(cfg["main"]["model"]),
+                "-c", str(ctx), "-np", "1", "-ngl", str(ngl),
+            ]
+            specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd))
+        if cfg["router"].get("enabled", True):
+            cmd = [
+                "llama-server", "--host", bind_host,
+                "--port", str(cfg["router"]["port"]),
+                "-m", expand(cfg["router"]["model"]),
+                "-c", str(r_ctx), "-np", "1", "-ngl", str(ngl),
+            ]
+            specs.append(ProcessSpec("router", int(cfg["router"]["port"]), cmd))
+        if cfg["embedder"].get("enabled", True):
+            cmd = [
+                "llama-server", "--host", bind_host,
+                "--port", str(cfg["embedder"]["port"]),
+                "-m", expand(cfg["embedder"]["model"]),
+                "--embeddings", "-np", "1", "-ngl", str(ngl),
+            ]
+            specs.append(ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd))
+        return backend, specs
+
+    raise ValueError(f"Unknown backend: {backend}")
+
+
+def check_health(port: int, timeout: float = 1.0) -> str:
+    url = f"http://127.0.0.1:{port}/health"
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return "ready" if resp.status == 200 else "loading"
+    except urllib.error.HTTPError as e:
+        return "loading" if e.code == 503 else "down"
+    except Exception:
+        return "down"
+
+
+def is_port_busy(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.25)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def rotate_log(log_path: Path, max_bytes: int = 2_097_152) -> None:
+    try:
+        if log_path.exists() and log_path.stat().st_size > max_bytes:
+            bak = Path(str(log_path) + ".1")
+            if bak.exists():
+                bak.unlink()
+            log_path.replace(bak)
+    except OSError:
+        pass
+
+
+def tail_log(log_path: Path, max_lines: int = 60) -> str:
+    if not log_path.exists():
+        return f"(no log at {log_path})"
+    try:
+        with log_path.open("rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            chunk = min(size, 32768)
+            f.seek(max(0, size - chunk))
+            data = f.read().decode("utf-8", errors="replace")
+        return "\n".join(data.splitlines()[-max_lines:])
+    except OSError as e:
+        return f"(error reading log: {e})"
+
+
+def read_ram_summary() -> str:
+    if platform.system() == "Linux":
+        try:
+            info = {}
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                k, v = line.split(":", 1)
+                info[k] = int(v.strip().split()[0])
+            tot = info["MemTotal"] / 1048576.0
+            avail = info["MemAvailable"] / 1048576.0
+            return f"RAM: {tot - avail:.1f} / {tot:.0f} GB"
+        except Exception:
+            return "RAM: n/a"
+    try:
+        tot = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True, timeout=1).strip()) / 1_073_741_824.0
+        vm = subprocess.check_output(["vm_stat"], text=True, timeout=1)
+        page = 16384
+        vals = {}
+        for line in vm.splitlines():
+            if "page size of" in line:
+                page = int(line.split("page size of")[1].split("bytes")[0].strip())
+            elif ":" in line:
+                k, v = line.split(":", 1)
+                num = v.strip().rstrip(".")
+                if num.isdigit():
+                    vals[k.strip()] = int(num)
+        used = (vals.get("Pages active", 0) + vals.get("Pages wired down", 0) + vals.get("Pages occupied by compressor", 0)) * page / 1_073_741_824.0
+        return f"RAM: {used:.1f} / {tot:.0f} GB"
+    except Exception:
+        return "RAM: n/a"
+
+
+def start_spec(spec: ProcessSpec, logs_dir: Path) -> str:
+    if is_port_busy(spec.port):
+        return f"{spec.name}: port {spec.port} already in use (skipping)"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    log_path = logs_dir / f"{spec.name}.log"
+    pid_path = logs_dir / f"{spec.name}.pid"
+    rotate_log(log_path)
+    env = {**os.environ, **spec.env}
+    with log_path.open("ab") as lf:
+        proc = subprocess.Popen(spec.cmd, stdout=lf, stderr=lf, env=env, start_new_session=True)
+    pid_path.write_text(f"{proc.pid}\n")
+    return f"{spec.name}: started PID {proc.pid} on :{spec.port}"
+
+
+def stop_name(name: str, logs_dir: Path) -> str:
+    pid_path = logs_dir / f"{name}.pid"
+    if not pid_path.exists():
+        return f"{name}: no PID file"
+    try:
+        pid = int(pid_path.read_text().strip())
+    except ValueError:
+        pid_path.unlink(missing_ok=True)
+        return f"{name}: invalid PID file removed"
+    try:
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(30):
+            time.sleep(0.1)
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                pid_path.unlink(missing_ok=True)
+                return f"{name}: stopped PID {pid}"
+        os.kill(pid, signal.SIGKILL)
+        pid_path.unlink(missing_ok=True)
+        return f"{name}: force-killed PID {pid}"
+    except ProcessLookupError:
+        pid_path.unlink(missing_ok=True)
+        return f"{name}: PID {pid} already exited"
+
+
+def run_doctor(cfg: dict) -> int:
+    os_name, arch = platform.system(), platform.machine()
+    backend = resolve_backend(os_name, arch, cfg.get("backend", "auto"))
+    print(f"Platform: {os_name} {arch} | Python: {sys.executable} ({platform.machine()}) | Backend: {backend}")
+    ok = True
+    if os_name == "Darwin" and arch == "x86_64":
+        try:
+            if subprocess.check_output(["sysctl", "-n", "sysctl.proc_translated"], text=True).strip() == "1":
+                print("WARN: Running x86_64 Python under Rosetta on Apple Silicon; MLX requires native arm64 Python.")
+                ok = False
+        except Exception:
+            pass
+    if backend == "llama_cpp":
+        if shutil.which("llama-server"):
+            print(f"llama-server: {shutil.which('llama-server')}")
+        else:
+            print("MISSING: llama-server not found on PATH")
+            ok = False
+    elif backend == "mlx":
+        py = DEFAULT_BASE / ".venv/bin/python"
+        print(f"venv python: {py} ({'exists' if py.exists() else 'MISSING'})")
+        if not py.exists():
+            ok = False
+    try:
+        import sqlite3
+        conn = sqlite3.connect(":memory:")
+        has_ext = hasattr(conn, "enable_load_extension")
+        conn.close()
+        print(f"sqlite3 extension loading: {'OK' if has_ext else 'UNAVAILABLE (needed by sqlite-vec)'}")
+        if not has_ext:
+            ok = False
+    except Exception as e:
+        print(f"sqlite3 check error: {e}")
+        ok = False
+    for role in ("main", "router", "embedder"):
+        port = int(cfg[role]["port"])
+        print(f"Port {port} ({role}): {check_health(port)} | busy={is_port_busy(port)}")
+    free_gb = shutil.disk_usage(Path.home()).free / 1_073_741_824.0
+    print(f"Free disk: {free_gb:.1f} GB")
+    return 0 if ok else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Cross-platform Local AI stack manager")
+    ap.add_argument("action", choices=["start", "stop", "status", "doctor"], nargs="?", default="status")
+    ap.add_argument("--dry-run", action="store_true", help="Print planned commands without launching")
+    ap.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
+    args = ap.parse_args()
+
+    cfg = load_config(args.config)
+    logs_dir = Path(cfg["logs_dir"]).expanduser()
+    if args.action == "doctor":
+        return run_doctor(cfg)
+
+    backend, specs = plan_processes(platform.system(), platform.machine(), cfg)
+    if args.dry_run:
+        print(f"Backend: {backend}")
+        if backend == "external":
+            print(f"External URL: {cfg['external']['url']} (set OLLAMA_CONTEXT_LENGTH={cfg['external']['ollama_context_length']})")
+        for s in specs:
+            print(f"[{s.name} :{s.port}] env={s.env} cmd={' '.join(s.cmd)}")
+        return 0
+
+    if args.action == "start":
+        for s in specs:
+            print(start_spec(s, logs_dir))
+    elif args.action == "stop":
+        for s in specs:
+            print(stop_name(s.name, logs_dir))
+    else:
+        print(f"Backend: {backend} | {read_ram_summary()}")
+        for s in specs:
+            print(f"  {s.name} (:{s.port}): {check_health(s.port)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,6 +1,7 @@
-mlx-vlm
+mlx-vlm==0.8.0; sys_platform == "darwin" and platform_machine == "arm64"
 sqlite-vec
 trafilatura
 ddgs
 pypdf
 mcp
+textual

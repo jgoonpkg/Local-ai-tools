@@ -1,0 +1,2 @@
+#!/bin/bash
+exec ~/local-ai/.venv/bin/python ~/local-ai/app/tui.py "$@"
