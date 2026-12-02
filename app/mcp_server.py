@@ -150,5 +150,39 @@ def second_opinion(question: str) -> str:
         f"second opinion from Apple's on-device model and highlight any differences:\n\n{question}"
     )
 
+@mcp.tool()
+def ask(question: str, k: int = 5, max_tokens: int = 512) -> str:
+    """Answer a question using the local main model, grounded in memory search results."""
+    conn = memory_cli.connect()
+    try:
+        blob = memory_cli.get_embedding(question)
+        rows = conn.execute("""
+            SELECT d.source, d.content
+            FROM vec_items v
+            JOIN documents d ON d.id = v.rowid
+            WHERE v.embedding MATCH ? AND k = ?
+            ORDER BY v.distance
+        """, (blob, k)).fetchall()
+    finally:
+        conn.close()
+
+    context = "\n\n".join(f"[{i+1}] ({src}) {content}" for i, (src, content) in enumerate(rows))
+    payload = {
+        "model": str(Path.home() / "local-ai/models/main-vlm"),
+        "messages": [
+            {"role": "system", "content": "Answer using only the numbered sources. Cite them as [n]. If the sources don't contain the answer, say so."},
+            {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"},
+        ],
+        "max_tokens": max_tokens,
+    }
+    req = urllib.request.Request(
+        "http://127.0.0.1:8080/v1/chat/completions",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        body = json.loads(resp.read())
+    return body["choices"][0]["message"]["content"]
+
 if __name__ == "__main__":
     mcp.run()
