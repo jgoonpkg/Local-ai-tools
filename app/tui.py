@@ -20,6 +20,7 @@ class LocalAITUI(App):
     CSS_PATH = "tui.css"
 
     BINDINGS = [
+        ("r", "restart_all", "Restart All"),
         Binding("1", "toggle_slot(0)", "Toggle Main"),
         Binding("2", "toggle_slot(1)", "Toggle Router"),
         Binding("3", "toggle_slot(2)", "Toggle Embedder"),
@@ -95,6 +96,11 @@ class LocalAITUI(App):
         res = await asyncio.to_thread(lambda: [stack.start_spec(s, self.logs_dir) for s in specs])
         self.query_one("#msg", Static).update(" | ".join(res))
         await self.refresh_all()
+
+    async def action_restart_all(self) -> None:
+        await self.action_stop_all()
+        await asyncio.sleep(1.0)
+        await self.action_start_all()
 
     async def action_stop_all(self) -> None:
         res = await asyncio.to_thread(lambda: [stack.stop_name(n, self.logs_dir) for n in ("server", "router", "embedder")])
