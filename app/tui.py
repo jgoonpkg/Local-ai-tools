@@ -12,7 +12,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Footer, Header, Static, TextArea
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import stack_cli
+import stack
 
 
 class LocalAITUI(App):
@@ -37,10 +37,10 @@ class LocalAITUI(App):
         Binding("q", "quit", "Quit TUI"),
     ]
 
-    def __init__(self, config_path: Path = stack_cli.DEFAULT_CONFIG_PATH):
+    def __init__(self, config_path: Path = stack.DEFAULT_CONFIG_PATH):
         super().__init__()
         self.config_path = config_path
-        self.cfg = stack_cli.load_config(config_path)
+        self.cfg = stack.load_config(config_path)
         self.logs_dir = Path(self.cfg["logs_dir"]).expanduser()
         self.log_tabs = ["server", "router", "embedder"]
         self.log_idx = 0
@@ -72,21 +72,21 @@ class LocalAITUI(App):
 
     async def refresh_all(self) -> None:
         os_name, arch = platform.system(), platform.machine()
-        _, specs = stack_cli.plan_processes(os_name, arch, self.cfg)
+        _, specs = stack.plan_processes(os_name, arch, self.cfg)
         ports = {s.name: s.port for s in specs}
 
         def poll():
-            states = {name: stack_cli.check_health(p, timeout=1.0) for name, p in ports.items()}
-            ram = stack_cli.read_ram_summary()
+            states = {name: stack.check_health(p, timeout=1.0) for name, p in ports.items()}
+            ram = stack.read_ram_summary()
             log_name = self.log_tabs[self.log_idx]
-            log_text = stack_cli.tail_log(self.logs_dir / f"{log_name}.log", 60)
+            log_text = stack.tail_log(self.logs_dir / f"{log_name}.log", 60)
             return states, ram, log_name, log_text
 
         states, ram, log_name, log_text = await asyncio.to_thread(poll)
         self.last_states.update(states)
 
         lan = "0.0.0.0" if self.cfg.get("allow_lan") else "127.0.0.1"
-        backend = stack_cli.resolve_backend(os_name, arch, self.cfg.get("backend", "auto"))
+        backend = stack.resolve_backend(os_name, arch, self.cfg.get("backend", "auto"))
         self.query_one("#meta", Static).update(f"Backend: {backend} | Host: {lan}")
         for idx, (name, label) in enumerate([("server", "Main"), ("router", "Router"), ("embedder", "Embedder")], 1):
             p = self.cfg[{"server": "main", "router": "router", "embedder": "embedder"}[name]]["port"]
@@ -98,30 +98,30 @@ class LocalAITUI(App):
             tv.load_text(log_text)
 
     async def action_start_all(self) -> None:
-        _, specs = stack_cli.plan_processes(platform.system(), platform.machine(), self.cfg)
-        res = await asyncio.to_thread(lambda: [stack_cli.start_spec(s, self.logs_dir) for s in specs])
+        _, specs = stack.plan_processes(platform.system(), platform.machine(), self.cfg)
+        res = await asyncio.to_thread(lambda: [stack.start_spec(s, self.logs_dir) for s in specs])
         self.query_one("#msg", Static).update(" | ".join(res))
         await self.refresh_all()
 
     async def action_stop_all(self) -> None:
-        res = await asyncio.to_thread(lambda: [stack_cli.stop_name(n, self.logs_dir) for n in ("server", "router", "embedder")])
+        res = await asyncio.to_thread(lambda: [stack.stop_name(n, self.logs_dir) for n in ("server", "router", "embedder")])
         self.query_one("#msg", Static).update(" | ".join(res))
         await self.refresh_all()
 
     async def action_toggle_slot(self, idx: int) -> None:
         name = ["server", "router", "embedder"][idx]
-        _, specs = stack_cli.plan_processes(platform.system(), platform.machine(), self.cfg)
+        _, specs = stack.plan_processes(platform.system(), platform.machine(), self.cfg)
         spec = next((s for s in specs if s.name == name), None)
         if self.last_states.get(name, "down") == "down" and spec:
-            msg = await asyncio.to_thread(stack_cli.start_spec, spec, self.logs_dir)
+            msg = await asyncio.to_thread(stack.start_spec, spec, self.logs_dir)
         else:
-            msg = await asyncio.to_thread(stack_cli.stop_name, name, self.logs_dir)
+            msg = await asyncio.to_thread(stack.stop_name, name, self.logs_dir)
         self.query_one("#msg", Static).update(msg)
         await self.refresh_all()
 
     async def action_toggle_lan(self) -> None:
         self.cfg["allow_lan"] = not self.cfg.get("allow_lan", False)
-        stack_cli.save_config(self.cfg, self.config_path)
+        stack.save_config(self.cfg, self.config_path)
         self.query_one("#msg", Static).update(f"LAN={'ON (restart servers)' if self.cfg['allow_lan'] else 'OFF'}")
         await self.refresh_all()
 
