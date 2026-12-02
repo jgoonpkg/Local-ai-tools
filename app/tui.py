@@ -16,15 +16,8 @@ import stack
 
 
 class LocalAITUI(App):
-    CSS = """
-    Horizontal { height: 1fr; }
-    #left { width: 42; padding: 1; border: round $accent; }
-    #right { width: 1fr; padding: 1; border: round $primary; }
-    .title { text-style: bold; margin-bottom: 1; }
-    .status { margin-bottom: 1; }
-    Button { width: 100%; margin-bottom: 1; }
-    #log_view { height: 1fr; }
-    """
+    ENABLE_COMMAND_PALETTE = False
+    CSS_PATH = "tui.css"
 
     BINDINGS = [
         Binding("1", "toggle_slot(0)", "Toggle Main"),

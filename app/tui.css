@@ -1,0 +1,52 @@
+Screen {
+    background: #101418;
+    color: #c9d6df;
+}
+
+Header {
+    background: #161c22;
+    color: #7fdbff;
+    text-style: bold;
+    border-bottom: solid #1f3a4d;
+}
+
+Footer {
+    background: #161c22;
+    color: #5f7d8c;
+}
+
+Static {
+    color: #c9d6df;
+}
+
+#log_title {
+    color: #7fdbff;
+    text-style: bold;
+}
+
+Button {
+    background: #1a2129;
+    color: #c9d6df;
+    border: tall #2b3a46;
+    min-width: 100%;
+}
+
+Button:hover {
+    background: #223040;
+    border: tall #3f7fa6;
+}
+
+Button:focus {
+    border: tall #7fdbff;
+    text-style: bold;
+}
+
+Button.-primary {
+    background: #1d3a2e;
+    border: tall #3fa67a;
+}
+
+Button.-error {
+    background: #3a221e;
+    border: tall #b5573f;
+}
