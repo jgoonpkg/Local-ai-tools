@@ -170,10 +170,10 @@ def ask(question: str, k: int = 5, max_tokens: int = 512) -> str:
     payload = {
         "model": str(Path.home() / "local-ai/models/main-vlm"),
         "messages": [
-            {"role": "system", "content": "Answer using only the numbered sources. Cite them as [n]. If the sources don't contain the answer, say so."},
+            {"role": "system", "content": "Write a complete answer in full sentences, using only the numbered sources. Add the citation [n] after each claim it supports. If the sources do not contain the answer, say so in a sentence."},
             {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"},
         ],
-        "max_tokens": max_tokens,
+        "max_tokens": max(max_tokens, 300),
     }
     req = urllib.request.Request(
         "http://127.0.0.1:8080/v1/chat/completions",
