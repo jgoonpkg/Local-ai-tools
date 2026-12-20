@@ -9,7 +9,7 @@ def _get_tavily_key() -> str:
     key = os.environ.get("TAVILY_API_KEY", "").strip()
     if key:
         return key
-    key_file = Path.home() / ".config" / "opencode" / "tavily.key"
+    key_file = Path.home() / ".config" / "local-ai" / "tavily.key"
     if key_file.exists():
         return key_file.read_text(encoding="utf-8").strip()
     return ""
