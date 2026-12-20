@@ -9,3 +9,4 @@ __pycache__/
 macos/.build/
 macos/LocalAI.app/
 exports/
+graphify-out/
