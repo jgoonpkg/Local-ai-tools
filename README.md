@@ -1,4 +1,4 @@
-# Local AI Stack (OpenCode + MCP Tools)
+# Local AI Stack (MCP Tools)
 
 A lightweight, zero-Docker local AI toolkit and MCP server (`local-ai-tools`) for macOS, Linux, and Windows with any OpenAI-compatible model server (MLX, Ollama, LM Studio, or `llama.cpp`).
 
