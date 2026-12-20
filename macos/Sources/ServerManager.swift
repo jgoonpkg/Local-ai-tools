@@ -30,6 +30,8 @@ public struct StackProfile: Codable {
 }
 
 public final class ServerManager: ObservableObject {
+    private var isHydratingConfig = false
+
     @Published public var pythonPath: String = UserDefaults.standard.string(forKey: "lai_python") ?? "~/local-ai/.venv/bin/python" {
         didSet { UserDefaults.standard.set(pythonPath, forKey: "lai_python") }
     }
@@ -37,27 +39,27 @@ public final class ServerManager: ObservableObject {
         didSet { UserDefaults.standard.set(serverModule, forKey: "lai_module") }
     }
     @Published public var logsDir: String = UserDefaults.standard.string(forKey: "lai_logs_dir") ?? "~/local-ai/logs" {
-        didSet { UserDefaults.standard.set(logsDir, forKey: "lai_logs_dir") }
+        didSet { UserDefaults.standard.set(logsDir, forKey: "lai_logs_dir"); syncStackConfig() }
     }
 
     // Main
     @Published public var mainModel: String = UserDefaults.standard.string(forKey: "lai_main_model") ?? "~/local-ai/models/main-vlm" {
-        didSet { UserDefaults.standard.set(mainModel, forKey: "lai_main_model") }
+        didSet { UserDefaults.standard.set(mainModel, forKey: "lai_main_model"); syncStackConfig() }
     }
     @Published public var mainPort: String = UserDefaults.standard.string(forKey: "lai_main_port") ?? "8080" {
-        didSet { UserDefaults.standard.set(mainPort, forKey: "lai_main_port") }
+        didSet { UserDefaults.standard.set(mainPort, forKey: "lai_main_port"); syncStackConfig() }
     }
     @Published public var mainKVSize: String = UserDefaults.standard.string(forKey: "lai_main_kv") ?? "24576" {
-        didSet { UserDefaults.standard.set(mainKVSize, forKey: "lai_main_kv") }
+        didSet { UserDefaults.standard.set(mainKVSize, forKey: "lai_main_kv"); syncStackConfig() }
     }
     @Published public var kvBits: String = UserDefaults.standard.string(forKey: "lai_kv_bits") ?? "4" {
-        didSet { UserDefaults.standard.set(kvBits, forKey: "lai_kv_bits") }
+        didSet { UserDefaults.standard.set(kvBits, forKey: "lai_kv_bits"); syncStackConfig() }
     }
     @Published public var thinkingBudget: String = UserDefaults.standard.string(forKey: "lai_think") ?? "1024" {
-        didSet { UserDefaults.standard.set(thinkingBudget, forKey: "lai_think") }
+        didSet { UserDefaults.standard.set(thinkingBudget, forKey: "lai_think"); syncStackConfig() }
     }
     @Published public var apcEnabled: Bool = UserDefaults.standard.object(forKey: "lai_apc") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(apcEnabled, forKey: "lai_apc") }
+        didSet { UserDefaults.standard.set(apcEnabled, forKey: "lai_apc"); syncStackConfig() }
     }
     @Published public var mainExtraFlags: String = UserDefaults.standard.string(forKey: "lai_main_flags") ?? "" {
         didSet { UserDefaults.standard.set(mainExtraFlags, forKey: "lai_main_flags") }
@@ -65,16 +67,16 @@ public final class ServerManager: ObservableObject {
 
     // Router
     @Published public var routerEnabled: Bool = UserDefaults.standard.object(forKey: "lai_router_on") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(routerEnabled, forKey: "lai_router_on") }
+        didSet { UserDefaults.standard.set(routerEnabled, forKey: "lai_router_on"); syncStackConfig() }
     }
     @Published public var routerModel: String = UserDefaults.standard.string(forKey: "lai_router_model") ?? "~/local-ai/models/router" {
-        didSet { UserDefaults.standard.set(routerModel, forKey: "lai_router_model") }
+        didSet { UserDefaults.standard.set(routerModel, forKey: "lai_router_model"); syncStackConfig() }
     }
     @Published public var routerPort: String = UserDefaults.standard.string(forKey: "lai_router_port") ?? "8081" {
-        didSet { UserDefaults.standard.set(routerPort, forKey: "lai_router_port") }
+        didSet { UserDefaults.standard.set(routerPort, forKey: "lai_router_port"); syncStackConfig() }
     }
     @Published public var routerKVSize: String = UserDefaults.standard.string(forKey: "lai_router_kv") ?? "8192" {
-        didSet { UserDefaults.standard.set(routerKVSize, forKey: "lai_router_kv") }
+        didSet { UserDefaults.standard.set(routerKVSize, forKey: "lai_router_kv"); syncStackConfig() }
     }
     @Published public var routerExtraFlags: String = UserDefaults.standard.string(forKey: "lai_router_flags") ?? "" {
         didSet { UserDefaults.standard.set(routerExtraFlags, forKey: "lai_router_flags") }
@@ -82,13 +84,13 @@ public final class ServerManager: ObservableObject {
 
     // Embedder
     @Published public var embedEnabled: Bool = UserDefaults.standard.object(forKey: "lai_embed_on") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(embedEnabled, forKey: "lai_embed_on") }
+        didSet { UserDefaults.standard.set(embedEnabled, forKey: "lai_embed_on"); syncStackConfig() }
     }
     @Published public var embedModel: String = UserDefaults.standard.string(forKey: "lai_embed_model") ?? "~/local-ai/models/embedder" {
-        didSet { UserDefaults.standard.set(embedModel, forKey: "lai_embed_model") }
+        didSet { UserDefaults.standard.set(embedModel, forKey: "lai_embed_model"); syncStackConfig() }
     }
     @Published public var embedPort: String = UserDefaults.standard.string(forKey: "lai_embed_port") ?? "8082" {
-        didSet { UserDefaults.standard.set(embedPort, forKey: "lai_embed_port") }
+        didSet { UserDefaults.standard.set(embedPort, forKey: "lai_embed_port"); syncStackConfig() }
     }
     @Published public var embedExtraFlags: String = UserDefaults.standard.string(forKey: "lai_embed_flags") ?? "" {
         didSet { UserDefaults.standard.set(embedExtraFlags, forKey: "lai_embed_flags") }
@@ -96,7 +98,7 @@ public final class ServerManager: ObservableObject {
 
     // Lifecycle & Network
     @Published public var allowLAN: Bool = UserDefaults.standard.bool(forKey: "lai_allow_lan") {
-        didSet { UserDefaults.standard.set(allowLAN, forKey: "lai_allow_lan") }
+        didSet { UserDefaults.standard.set(allowLAN, forKey: "lai_allow_lan"); syncStackConfig() }
     }
     @Published public var autoStartOnLaunch: Bool = UserDefaults.standard.bool(forKey: "lai_auto_start") {
         didSet { UserDefaults.standard.set(autoStartOnLaunch, forKey: "lai_auto_start") }
@@ -122,7 +124,16 @@ public final class ServerManager: ObservableObject {
     public var bindHost: String { allowLAN ? "0.0.0.0" : "127.0.0.1" }
     public var hasCustomProfile: Bool { UserDefaults.standard.data(forKey: "lai_custom_profile") != nil }
 
+    private var stackConfigURL: URL {
+        if let custom = ProcessInfo.processInfo.environment["LOCAL_AI_CONFIG"], !custom.isEmpty {
+            return URL(fileURLWithPath: expand(custom))
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config/local-ai/stack.json")
+    }
+
     public init() {
+        loadStackConfigIfPresent()
         refreshStatus()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             self?.refreshStatus()
@@ -131,6 +142,91 @@ public final class ServerManager: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 self?.startStack()
             }
+        }
+    }
+
+    private func loadStackConfigIfPresent() {
+        let url = stackConfigURL
+        guard let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (json["version"] as? Int) == 1 else { return }
+        isHydratingConfig = true
+        defer { isHydratingConfig = false }
+
+        if let lan = json["allow_lan"] as? Bool { allowLAN = lan }
+        if let ctx = json["ctx"] as? Int { mainKVSize = String(ctx) }
+        if let rCtx = json["router_ctx"] as? Int { routerKVSize = String(rCtx) }
+        if let bits = json["kv_bits"] as? String { kvBits = bits }
+        else if let bits = json["kv_bits"] as? Int { kvBits = String(bits) }
+        if let think = json["thinking_budget"] as? String { thinkingBudget = think }
+        else if let think = json["thinking_budget"] as? Int { thinkingBudget = String(think) }
+        if let apc = json["apc"] as? Bool { apcEnabled = apc }
+        if let logs = json["logs_dir"] as? String, !logs.isEmpty { logsDir = logs }
+
+        if let main = json["main"] as? [String: Any] {
+            if let port = main["port"] as? Int { mainPort = String(port) }
+            if let model = main["model"] as? String, !model.isEmpty { mainModel = model }
+        }
+        if let router = json["router"] as? [String: Any] {
+            if let on = router["enabled"] as? Bool { routerEnabled = on }
+            if let port = router["port"] as? Int { routerPort = String(port) }
+            if let model = router["model"] as? String, !model.isEmpty { routerModel = model }
+        }
+        if let emb = json["embedder"] as? [String: Any] {
+            if let on = emb["enabled"] as? Bool { embedEnabled = on }
+            if let port = emb["port"] as? Int { embedPort = String(port) }
+            if let model = emb["model"] as? String, !model.isEmpty { embedModel = model }
+        }
+    }
+
+    private func syncStackConfig() {
+        guard !isHydratingConfig else { return }
+        let url = stackConfigURL
+        var json: [String: Any] = [:]
+        if let data = try? Data(contentsOf: url),
+           let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            json = existing
+        }
+        json["version"] = 1
+        if json["backend"] == nil { json["backend"] = "auto" }
+        json["allow_lan"] = allowLAN
+        json["ctx"] = Int(mainKVSize.trimmingCharacters(in: .whitespaces)) ?? 24576
+        json["router_ctx"] = Int(routerKVSize.trimmingCharacters(in: .whitespaces)) ?? 8192
+        json["kv_bits"] = kvBits.trimmingCharacters(in: .whitespaces)
+        json["thinking_budget"] = thinkingBudget.trimmingCharacters(in: .whitespaces)
+        json["apc"] = apcEnabled
+        json["logs_dir"] = expand(logsDir)
+
+        var mainDict = (json["main"] as? [String: Any]) ?? [:]
+        mainDict["enabled"] = true
+        mainDict["port"] = Int(mainPort.trimmingCharacters(in: .whitespaces)) ?? 8080
+        mainDict["model"] = expand(mainModel)
+        json["main"] = mainDict
+
+        var routerDict = (json["router"] as? [String: Any]) ?? [:]
+        routerDict["enabled"] = routerEnabled
+        routerDict["port"] = Int(routerPort.trimmingCharacters(in: .whitespaces)) ?? 8081
+        routerDict["model"] = expand(routerModel)
+        json["router"] = routerDict
+
+        var embDict = (json["embedder"] as? [String: Any]) ?? [:]
+        embDict["enabled"] = embedEnabled
+        embDict["port"] = Int(embedPort.trimmingCharacters(in: .whitespaces)) ?? 8082
+        embDict["model"] = expand(embedModel)
+        json["embedder"] = embDict
+
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let encoded = try JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys])
+            let tmp = url.appendingPathExtension("tmp")
+            try encoded.write(to: tmp, options: .atomic)
+            if FileManager.default.fileExists(atPath: url.path) {
+                _ = try FileManager.default.replaceItemAt(url, withItemAt: tmp)
+            } else {
+                try FileManager.default.moveItem(at: tmp, to: url)
+            }
+        } catch {
+            // Non-fatal; UserDefaults remains the fallback store
         }
     }
 
@@ -324,11 +420,14 @@ public final class ServerManager: ObservableObject {
     }
 
     public func stopStack(onlyIfStartedByApp: Bool = false) {
-        if !onlyIfStartedByApp || didStartMain { stopMain() }
-        if !onlyIfStartedByApp || didStartRouter { stopRouter() }
-        if !onlyIfStartedByApp || didStartEmbedder { stopEmbedder() }
+        let sync = onlyIfStartedByApp
+        if !onlyIfStartedByApp || didStartMain { stopServer(name: "server", sync: sync); didStartMain = false; mainStatus = .offline }
+        if !onlyIfStartedByApp || didStartRouter { stopServer(name: "router", sync: sync); didStartRouter = false; routerStatus = .offline }
+        if !onlyIfStartedByApp || didStartEmbedder { stopServer(name: "embedder", sync: sync); didStartEmbedder = false; embedderStatus = .offline }
         statusMessage = "Stopped."
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.refreshStatus() }
+        if !sync {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.refreshStatus() }
+        }
     }
 
     public func applyPreset(_ mode: String) {
@@ -394,15 +493,29 @@ public final class ServerManager: ObservableObject {
         rotateLogIfNeeded(logPath)
         FileManager.default.createFile(atPath: logPath, contents: nil)
         guard let handle = FileHandle(forWritingAtPath: logPath) else { return false }
+        defer { try? handle.close() }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: python)
         p.arguments = args
         p.environment = env
         p.standardOutput = handle
         p.standardError = handle
+        let pf = pidFile(name)
+        p.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch name {
+                case "server": self.didStartMain = false
+                case "router": self.didStartRouter = false
+                case "embedder": self.didStartEmbedder = false
+                default: break
+                }
+                self.refreshStatus()
+            }
+        }
         do {
             try p.run()
-            try? "\(p.processIdentifier)\n".write(toFile: pidFile(name), atomically: true, encoding: .utf8)
+            try? "\(p.processIdentifier)\n".write(toFile: pf, atomically: true, encoding: .utf8)
             return true
         } catch {
             statusMessage = "Failed to start \(name): \(error.localizedDescription)"
@@ -410,13 +523,29 @@ public final class ServerManager: ObservableObject {
         }
     }
 
-    private func stopServer(name: String) {
+    private func stopServer(name: String, sync: Bool = false) {
         let pf = pidFile(name)
-        if let str = try? String(contentsOfFile: pf, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
-           let pid = Int32(str), pid > 0 {
-            kill(pid, SIGTERM)
+        guard let str = try? String(contentsOfFile: pf, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+              let pid = Int32(str), pid > 0 else {
+            try? FileManager.default.removeItem(atPath: pf)
+            return
         }
-        try? FileManager.default.removeItem(atPath: pf)
+        let terminate = {
+            kill(pid, SIGTERM)
+            for _ in 0..<30 {
+                if kill(pid, 0) != 0 { break }
+                usleep(100_000)
+            }
+            if kill(pid, 0) == 0 {
+                kill(pid, SIGKILL)
+            }
+            try? FileManager.default.removeItem(atPath: pf)
+        }
+        if sync {
+            terminate()
+        } else {
+            DispatchQueue.global(qos: .utility).async(execute: terminate)
+        }
     }
 
     public func pickFolder(title: String, assign: @escaping (String) -> Void) {

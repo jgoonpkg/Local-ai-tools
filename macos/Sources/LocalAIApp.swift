@@ -75,6 +75,7 @@ struct MenuBarContentView: View {
                     Image(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Refresh server status")
             }
 
             if manager.allowLAN, let ip = manager.localIPAddress() {
@@ -164,6 +165,7 @@ struct MenuBarContentView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.mini)
+            .accessibilityLabel(status == .offline ? "Start \(title)" : "Stop \(title)")
         }
     }
 }
