@@ -86,14 +86,21 @@ struct MenuBarContentView: View {
 
             Divider()
 
-            statusRow(title: "Main Model (:\(manager.mainPort))", status: manager.mainStatus,
+            let displayHost = (manager.allowLAN ? manager.localIPAddress() : nil) ?? "127.0.0.1"
+            statusRow(title: "Main Model (:\(manager.mainPort))",
+                      endpoint: "http://\(displayHost):\(manager.mainPort.trimmingCharacters(in: .whitespaces))/v1/chat/completions",
+                      status: manager.mainStatus,
                       onStart: { manager.startMain() }, onStop: { manager.stopMain() })
             if manager.routerEnabled {
-                statusRow(title: "Router (:\(manager.routerPort))", status: manager.routerStatus,
+                statusRow(title: "Router (:\(manager.routerPort))",
+                          endpoint: "http://\(displayHost):\(manager.routerPort.trimmingCharacters(in: .whitespaces))/v1/chat/completions",
+                          status: manager.routerStatus,
                           onStart: { manager.startRouter() }, onStop: { manager.stopRouter() })
             }
             if manager.embedEnabled {
-                statusRow(title: "Embedder (:\(manager.embedPort))", status: manager.embedderStatus,
+                statusRow(title: "Embedder (:\(manager.embedPort))",
+                          endpoint: "http://\(displayHost):\(manager.embedPort.trimmingCharacters(in: .whitespaces))/v1/embeddings",
+                          status: manager.embedderStatus,
                           onStart: { manager.startEmbedder() }, onStop: { manager.stopEmbedder() })
             }
 
@@ -145,27 +152,51 @@ struct MenuBarContentView: View {
             }
         }
         .padding(14)
-        .frame(width: 330)
+        .frame(width: 350)
     }
 
-    private func statusRow(title: String, status: ServerStatus, onStart: @escaping () -> Void, onStop: @escaping () -> Void) -> some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(status == .online ? Color.green : (status == .loading ? Color.orange : Color.gray.opacity(0.5)))
-                .frame(width: 8, height: 8)
-            Text(title)
-                .font(.subheadline)
-            Spacer()
-            Text(status.rawValue)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button(action: status == .offline ? onStart : onStop) {
-                Image(systemName: status == .offline ? "play.fill" : "stop.fill")
-                    .font(.caption2)
+    private func statusRow(title: String, endpoint: String, status: ServerStatus, onStart: @escaping () -> Void, onStop: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(status == .online ? Color.green : (status == .loading ? Color.orange : Color.gray.opacity(0.5)))
+                    .frame(width: 8, height: 8)
+                Text(title)
+                    .font(.subheadline)
+                Spacer()
+                Text(status.rawValue)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button(action: status == .offline ? onStart : onStop) {
+                    Image(systemName: status == .offline ? "play.fill" : "stop.fill")
+                        .font(.caption2)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .accessibilityLabel(status == .offline ? "Start \(title)" : "Stop \(title)")
             }
-            .buttonStyle(.bordered)
-            .controlSize(.mini)
-            .accessibilityLabel(status == .offline ? "Start \(title)" : "Stop \(title)")
+            HStack(spacing: 4) {
+                Text(endpoint)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                Spacer()
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(endpoint, forType: .string)
+                    manager.statusMessage = "Copied \(endpoint)"
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Copy endpoint URL")
+                .accessibilityLabel("Copy \(title) endpoint URL")
+            }
+            .padding(.leading, 16)
         }
     }
 }
