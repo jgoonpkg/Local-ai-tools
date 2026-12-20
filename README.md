@@ -5,7 +5,7 @@ A lightweight, zero-Docker local AI toolkit and MCP server (`local-ai-tools`) fo
 > *Designed and built with AI assistance.*
 
 ## What's Included
-- **MCP Server (`app/mcp_server.py`):** Exposes local tools (`sqlite-vec` memory, `ddgs` web search, `trafilatura` Markdown fetcher, and `pypdf` PDF reader), plus live MCP resources and prompt templates.
+- **MCP Server (`app/mcp_server.py`):** Exposes local tools (`sqlite-vec` memory, `trafilatura` Markdown fetcher, and `pypdf` PDF reader), plus live MCP resources and prompt templates.
 - **Standalone CLI Tools (`app/`):** Plain Python scripts (`memory_cli.py`, `search_tool.py`, `web_tool.py`, `doc_tool.py`) you can run directly or wrap in any agent harness.
 - **Helper Scripts (`bin/`):** Optional macOS scripts (`start-ai`, `stop-ai`, `check-ai`, `ai-context`, `clean-chats`) for running a dual-port `mlx_vlm.server` setup.
 

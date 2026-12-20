@@ -12,7 +12,6 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import memory_cli
-from search_tool import search_web as _search_web
 from web_tool import fetch_clean_page as _fetch_clean_page
 from doc_tool import read_pdf as _read_pdf
 
@@ -95,11 +94,6 @@ def delete_memory(memory_id: int) -> str:
         conn.close()
 
 @mcp.tool()
-def search_web(query: str, max_results: int = 5) -> str:
-    """Search the web using Tavily with ddgs fallback."""
-    return _search_web(query, max_results)
-
-@mcp.tool()
 def fetch_clean_page(url: str, max_chars: int = 6000) -> str:
     """Fetch a webpage as clean Markdown without HTML bloat."""
     return _fetch_clean_page(url, max_chars)
@@ -148,15 +142,6 @@ def stack_status_resource() -> str:
     }, indent=2)
 
 # --- PROMPTS ---
-
-@mcp.prompt()
-def research_topic(topic: str) -> str:
-    """Research a topic using search_web + fetch_clean_page and save key takeaways."""
-    return (
-        f"Research '{topic}' using local-ai-tools.search_web, read the best URL with "
-        f"local-ai-tools.fetch_clean_page, summarize the key findings concisely, and ask "
-        f"if I want to save them with local-ai-tools.save_memory."
-    )
 
 @mcp.prompt()
 def second_opinion(question: str) -> str:
