@@ -17,8 +17,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 CONFIG_VERSION = 1
+REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG_PATH = Path(os.environ.get("LOCAL_AI_CONFIG", "~/.config/local-ai/stack.json")).expanduser()
-DEFAULT_BASE = Path(os.environ.get("LOCAL_AI_HOME", "~/local-ai")).expanduser()
+DEFAULT_BASE = Path(os.environ.get("LOCAL_AI_HOME", str(REPO_ROOT))).expanduser()
 
 
 @dataclass
@@ -315,9 +316,56 @@ def run_doctor(cfg: dict) -> int:
     return 0 if ok else 1
 
 
+def build_opencode_config(cfg: dict, base_dir: Path = DEFAULT_BASE, repo_root: Path = REPO_ROOT) -> dict:
+    main_port = int(cfg["main"]["port"])
+    model_name = Path(cfg["main"]["model"]).name or "local-model"
+    py = str(base_dir / ".venv/bin/python")
+    mcp_script = str(repo_root / "app/mcp_server.py")
+    return {
+        "$schema": "https://opencode.ai/config.json",
+        "providers": {
+            "local": {
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": {"baseURL": f"http://127.0.0.1:{main_port}/v1"},
+                "models": {model_name: {"name": f"{model_name} (Local)"}},
+            }
+        },
+        "model": f"local/{model_name}",
+        "mcp": {
+            "local-ai-tools": {
+                "type": "local",
+                "command": [py, mcp_script],
+                "enabled": True,
+            }
+        },
+    }
+
+
+def write_opencode_config(cfg: dict, path: Path | None = None) -> Path:
+    target = path or Path("~/.config/opencode/opencode.json").expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    existing: dict = {}
+    if target.exists():
+        try:
+            loaded = json.loads(target.read_text())
+            if isinstance(loaded, dict):
+                existing = loaded
+        except json.JSONDecodeError:
+            pass
+    generated = build_opencode_config(cfg)
+    existing["$schema"] = generated["$schema"]
+    existing["providers"] = {**existing.get("providers", {}), **generated["providers"]}
+    existing["model"] = generated["model"]
+    existing["mcp"] = {**existing.get("mcp", {}), **generated["mcp"]}
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text(json.dumps(existing, indent=2) + "\n")
+    os.replace(tmp, target)
+    return target
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Cross-platform Local AI stack manager")
-    ap.add_argument("action", choices=["start", "stop", "status", "doctor"], nargs="?", default="status")
+    ap.add_argument("action", choices=["start", "stop", "restart", "status", "doctor", "opencode"], nargs="?", default="status")
     ap.add_argument("--dry-run", action="store_true", help="Print planned commands without launching")
     ap.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     args = ap.parse_args()
@@ -326,6 +374,13 @@ def main() -> int:
     logs_dir = Path(cfg["logs_dir"]).expanduser()
     if args.action == "doctor":
         return run_doctor(cfg)
+    if args.action == "opencode":
+        if args.dry_run:
+            print(json.dumps(build_opencode_config(cfg), indent=2))
+            return 0
+        out = write_opencode_config(cfg)
+        print(f"Wrote OpenCode config with local provider + MCP to {out}")
+        return 0
 
     backend, specs = plan_processes(platform.system(), platform.machine(), cfg)
     if args.dry_run:
@@ -342,6 +397,12 @@ def main() -> int:
     elif args.action == "stop":
         for s in specs:
             print(stop_name(s.name, logs_dir))
+    elif args.action == "restart":
+        for s in specs:
+            print(stop_name(s.name, logs_dir))
+        time.sleep(1.0)
+        for s in specs:
+            print(start_spec(s, logs_dir))
     else:
         print(f"Backend: {backend} | {read_ram_summary()}")
         for s in specs:

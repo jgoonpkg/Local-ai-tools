@@ -66,6 +66,16 @@ class TestStackCLI(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_opencode_config_includes_provider_and_mcp(self):
+        cfg = stack.default_config()
+        cfg["main"]["port"] = 8080
+        cfg["main"]["model"] = "/models/Qwen3.5-35B-A3B-Q4_K_M.gguf"
+        oc = stack.build_opencode_config(cfg, base_dir=Path("/repo"), repo_root=Path("/repo"))
+        self.assertEqual(oc["model"], "local/Qwen3.5-35B-A3B-Q4_K_M.gguf")
+        self.assertEqual(oc["providers"]["local"]["settings"]["baseURL"], "http://127.0.0.1:8080/v1")
+        self.assertEqual(oc["mcp"]["local-ai-tools"]["type"], "local")
+        self.assertEqual(oc["mcp"]["local-ai-tools"]["command"], ["/repo/.venv/bin/python", "/repo/app/mcp_server.py"])
+
 
 if __name__ == "__main__":
     unittest.main()

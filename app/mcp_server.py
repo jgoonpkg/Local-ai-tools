@@ -29,7 +29,7 @@ def _port_open(port: int) -> bool:
 
 @mcp.tool()
 def save_memory(content: str, source: str = "user", category: str = "general") -> str:
-    """Save a persistent note or decision to local sqlite-vec memory."""
+    """Save a short personal note, preference, or decision to local sqlite-vec memory. For full source documents and entity graphs, use knowledge-mapper's ingest_document instead."""
     conn = memory_cli.connect()
     try:
         blob = memory_cli.get_embedding(content)
@@ -48,7 +48,7 @@ def save_memory(content: str, source: str = "user", category: str = "general") -
 
 @mcp.tool()
 def search_memory(query: str, k: int = 5) -> str:
-    """Search persistent local sqlite-vec memory semantically."""
+    """Semantic search over short personal notes and decisions in local sqlite-vec memory. For structured document entities or byte-verified citations, use knowledge-mapper's query_graph instead."""
     conn = memory_cli.connect()
     try:
         blob = memory_cli.get_embedding(query)
@@ -106,7 +106,7 @@ def fetch_clean_page(url: str, max_chars: int = 6000) -> str:
 
 @mcp.tool()
 def read_pdf(path: str, max_chars: int = 6000, start_page: int = 1, end_page: int | None = None) -> str:
-    """Read text from a local PDF file with context-safe truncation."""
+    """Read text from a local PDF file with page ranges and context-safe truncation. Pass extracted text to knowledge-mapper's ingest_document if indexing into the graph."""
     return _read_pdf(path, max_chars, start_page, end_page)
 
 # --- RESOURCES ---
@@ -116,6 +116,21 @@ def recent_memories_resource() -> str:
     """Latest 10 memories stored in sqlite-vec."""
     return list_memories(10)
 
+def _stack_ports() -> dict[str, int]:
+    cfg_path = Path(os.environ.get("LOCAL_AI_CONFIG", "~/.config/local-ai/stack.json")).expanduser()
+    ports = {"main": 8080, "router": 8081, "embedder": 8082}
+    if cfg_path.exists():
+        try:
+            cfg = json.loads(cfg_path.read_text())
+            for role in ports:
+                role_cfg = cfg.get(role, {})
+                if isinstance(role_cfg, dict) and "port" in role_cfg:
+                    ports[role] = int(role_cfg["port"])
+        except Exception:
+            pass
+    return ports
+
+
 @mcp.resource("stack://status")
 def stack_status_resource() -> str:
     """Live local AI stack port and memory DB status."""
@@ -124,10 +139,11 @@ def stack_status_resource() -> str:
         count = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
     finally:
         conn.close()
+    ports = _stack_ports()
     return json.dumps({
-        "main_vlm_port_8080": _port_open(8080),
-        "router_port_8081": _port_open(8081),
-        "embedder_port_8082": _port_open(8082),
+        "main_vlm": {"port": ports["main"], "open": _port_open(ports["main"])},
+        "router": {"port": ports["router"], "open": _port_open(ports["router"])},
+        "embedder": {"port": ports["embedder"], "open": _port_open(ports["embedder"])},
         "saved_memories": count,
     }, indent=2)
 
@@ -150,9 +166,22 @@ def second_opinion(question: str) -> str:
         f"second opinion from Apple's on-device model and highlight any differences:\n\n{question}"
     )
 
+def _main_model_and_port() -> tuple[str, int]:
+    cfg_path = Path(os.environ.get("LOCAL_AI_CONFIG", "~/.config/local-ai/stack.json")).expanduser()
+    default_model = str(APP_DIR.parent / "models/main-vlm")
+    if cfg_path.exists():
+        try:
+            cfg = json.loads(cfg_path.read_text())
+            main_cfg = cfg.get("main", {})
+            return main_cfg.get("model", default_model), int(main_cfg.get("port", 8080))
+        except Exception:
+            pass
+    return default_model, 8080
+
+
 @mcp.tool()
 def ask(question: str, k: int = 5, max_tokens: int = 512) -> str:
-    """Answer a question using the local main model, grounded in memory search results."""
+    """Answer a question using the local main model grounded in sqlite-vec memory. Intended for external/cloud clients wanting private local-only synthesis; agents already running on the local main model should call search_memory directly to avoid a nested LLM call."""
     conn = memory_cli.connect()
     try:
         blob = memory_cli.get_embedding(question)
@@ -166,23 +195,25 @@ def ask(question: str, k: int = 5, max_tokens: int = 512) -> str:
     finally:
         conn.close()
 
+    model_id, main_port = _main_model_and_port()
     context = "\n\n".join(f"[{i+1}] ({src}) {content}" for i, (src, content) in enumerate(rows))
     payload = {
-        "model": str(Path.home() / "local-ai/models/main-vlm"),
+        "model": model_id,
         "messages": [
             {"role": "system", "content": "Write a complete answer in full sentences, using only the numbered sources. Add the citation [n] after each claim it supports. If the sources do not contain the answer, say so in a sentence."},
             {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"},
         ],
-        "max_tokens": max(max_tokens, 300),
+        "max_tokens": max(1, max_tokens),
     }
     req = urllib.request.Request(
-        "http://127.0.0.1:8080/v1/chat/completions",
+        f"http://127.0.0.1:{main_port}/v1/chat/completions",
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=120) as resp:
         body = json.loads(resp.read())
-    return body["choices"][0]["message"]["content"]
+    msg = body["choices"][0]["message"]
+    return msg.get("content") or msg.get("reasoning_content") or ""
 
 if __name__ == "__main__":
     mcp.run()

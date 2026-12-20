@@ -1,16 +1,6 @@
-#!/bin/bash
-stopped=0
-
-for name in server router embedder; do
-  pidfile=~/local-ai/logs/${name}.pid
-  if [ -f "$pidfile" ]; then
-    PID=$(cat "$pidfile")
-    kill "$PID" 2>/dev/null && echo "Stopped $name server (PID $PID)." || echo "$name process $PID already stopped."
-    rm -f "$pidfile"
-    stopped=1
-  fi
-done
-
-if [ "$stopped" -eq 0 ]; then
-  pkill -f "mlx_vlm.server" 2>/dev/null && echo "Stopped mlx_vlm.server." || echo "No server running."
-fi
+#!/usr/bin/env bash
+set -euo pipefail
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+PY="${REPO_DIR}/.venv/bin/python"
+[ -x "$PY" ] || PY="python3"
+exec "$PY" "${REPO_DIR}/app/stack.py" stop "$@"

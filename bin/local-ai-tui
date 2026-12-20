@@ -1,2 +1,6 @@
-#!/bin/bash
-exec ~/local-ai/.venv/bin/python ~/local-ai/app/tui.py "$@"
+#!/usr/bin/env bash
+set -euo pipefail
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+PY="${REPO_DIR}/.venv/bin/python"
+[ -x "$PY" ] || PY="python3"
+exec "$PY" "${REPO_DIR}/app/tui.py" "$@"
