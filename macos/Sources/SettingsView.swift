@@ -54,7 +54,7 @@ struct SettingsView: View {
                             Text("Server Module:")
                                 .frame(width: 110, alignment: .trailing)
                             Picker("", selection: $manager.serverModule) {
-                                Text("mlx_vlm.server (VLM + Embedder + APC)").tag("mlx_vlm.server")
+                                Text("mlx_vlm.server (LM + Embedder + APC)").tag("mlx_vlm.server")
                                 Text("mlx_lm.server (Text LLM only)").tag("mlx_lm.server")
                             }
                             .labelsHidden()
@@ -75,7 +75,7 @@ struct SettingsView: View {
                         HStack {
                             Text("Main Model:")
                                 .frame(width: 110, alignment: .trailing)
-                            TextField("~/local-ai/models/main-vlm", text: $manager.mainModel)
+                            TextField("~/local-ai/models/main-lm", text: $manager.mainModel)
                                 .textFieldStyle(.roundedBorder)
                             Button("Browse...") { manager.pickFolder(title: "Select Main Model Folder") { manager.mainModel = $0 } }
                         }
