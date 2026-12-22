@@ -1,0 +1,40 @@
+name: Release macOS App
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build menu bar app
+        run: bash macos/build_app.sh
+
+      - name: Create .dmg
+        run: |
+          STAGING_DIR="$(mktemp -d)"
+          cp -R macos/LocalAI.app "$STAGING_DIR/"
+          ln -s /Applications "$STAGING_DIR/Applications"
+          hdiutil create -volname "Local AI" -srcfolder "$STAGING_DIR" -ov -format UDZO LocalAI-macOS.dmg
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: LocalAI-macOS.dmg
+          generate_release_notes: true
+
+      - name: Upload workflow artifact (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: LocalAI-macOS
+          path: LocalAI-macOS.dmg
