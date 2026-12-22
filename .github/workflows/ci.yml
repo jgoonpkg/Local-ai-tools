@@ -18,6 +18,7 @@ jobs:
       runs-on: '["ubuntu-latest","macos-latest"]'
       test-runner: unittest
       lint: false
+      homebrew-python: true
       extra-command: python app/stack.py --dry-run
 
   macos-swift:
