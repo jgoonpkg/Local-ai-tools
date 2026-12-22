@@ -1,21 +1,42 @@
 name: CI
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch: # also runs the macOS jobs
+
+permissions:
+  contents: read
+
 jobs:
+  security:
+    uses: jgoonpkg/ci-templates/.github/workflows/security.yml@b61a31f8ebab2dc633c9399b3fdfa4d659898843 # main
+
   python:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: python -m unittest discover -s tests -v
-      - run: python app/stack.py --dry-run
+    needs: security
+    uses: jgoonpkg/ci-templates/.github/workflows/python.yml@b61a31f8ebab2dc633c9399b3fdfa4d659898843 # main
+    with:
+      runs-on: '["ubuntu-latest"]'
+      test-runner: unittest
+      lint: false
+      extra-command: python app/stack.py --dry-run
+
+  # Started by hand only: macOS runners often never arrive.
+  python-macos:
+    if: github.event_name == 'workflow_dispatch'
+    needs: security
+    uses: jgoonpkg/ci-templates/.github/workflows/python.yml@b61a31f8ebab2dc633c9399b3fdfa4d659898843 # main
+    with:
+      runs-on: '["macos-latest"]'
+      test-runner: unittest
+      lint: false
+      homebrew-python: true
+      extra-command: python app/stack.py --dry-run
+
   macos-swift:
+    if: github.event_name == 'workflow_dispatch'
+    needs: security
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: swift build --package-path macos -c release
