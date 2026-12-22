@@ -5,12 +5,14 @@ A lightweight, zero-Docker local AI toolkit and MCP server (`local-ai-tools`) fo
 > *Designed and built with AI assistance.*
 
 ## What's Included
-- **MCP Server (`app/mcp_server.py`):** Exposes local tools (`sqlite-vec` memory, `trafilatura` Markdown fetcher, and `pypdf` PDF reader), plus live MCP resources and prompt templates.
-- **Standalone CLI Tools (`app/`):** Plain Python scripts (`memory_cli.py`, `web_tool.py`, `doc_tool.py`) you can run directly or wrap in any agent harness.
-- **Helper Scripts (`bin/`):** Optional macOS scripts (`start-ai`, `stop-ai`, `check-ai`, `ai-context`, `clean-chats`) for running a dual-port `mlx_vlm.server` setup.
+- **MCP Server (`app/mcp_server.py`):** Tools for `sqlite-vec` memory (`save_memory`, `search_memory`, `list_memories`, `delete_memory`), grounded Q&A over saved notes (`ask`), a `trafilatura` Markdown fetcher (`fetch_clean_page`) and a `pypdf` PDF reader (`read_pdf`), plus MCP resources and a prompt template. There is no web search tool.
+- **Standalone CLI Tools (`app/`):** Plain Python scripts (`memory_cli.py`, `web_tool.py`, `doc_tool.py`, `ingest_commits.py`) you can run directly or wrap in any agent harness.
+- **Stack Manager (`app/stack.py`):** `start`, `stop`, `restart`, `status`, `doctor` and `opencode` actions for the main (8080), router (8081) and embedder (8082) servers, using MLX on Apple Silicon, `llama.cpp` elsewhere, or an external server. Settings live in `~/.config/local-ai/stack.json`.
+- **Helper Scripts (`bin/`):** `start-ai`, `stop-ai` and `check-ai` wrap the stack manager, and `local-ai-tui` opens a terminal UI. `ai-context` (macOS) and `clean-chats` are OpenCode helpers.
+- **Menu Bar App (`macos/`):** A macOS front end for the stack; build it with `bash macos/build_app.sh`.
 
 ## Quick Start
-1. Create a Python 3.12 virtualenv and install dependencies (drop `mlx-vlm` if you're not on Apple Silicon):
+1. Create a Python 3.12 virtualenv and install dependencies (`mlx-vlm` is installed only on Apple Silicon):
 
    ```bash
    uv venv .venv --python 3.12
