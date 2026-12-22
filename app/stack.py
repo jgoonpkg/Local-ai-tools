@@ -42,7 +42,7 @@ def default_config() -> dict:
         "thinking_budget": "1024",
         "apc": True,
         "logs_dir": str(DEFAULT_BASE / "logs"),
-        "main": {"enabled": True, "port": 8080, "model": str(DEFAULT_BASE / "models/main-vlm")},
+        "main": {"enabled": True, "port": 8080, "model": str(DEFAULT_BASE / "models/main-lm")},
         "router": {"enabled": True, "port": 8081, "model": str(DEFAULT_BASE / "models/router")},
         "embedder": {"enabled": True, "port": 8082, "model": str(DEFAULT_BASE / "models/embedder")},
         "external": {"url": "http://127.0.0.1:11434/v1", "ollama_context_length": 24576},

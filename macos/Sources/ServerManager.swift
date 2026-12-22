@@ -43,7 +43,7 @@ public final class ServerManager: ObservableObject {
     }
 
     // Main
-    @Published public var mainModel: String = UserDefaults.standard.string(forKey: "lai_main_model") ?? "~/local-ai/models/main-vlm" {
+    @Published public var mainModel: String = UserDefaults.standard.string(forKey: "lai_main_model") ?? "~/local-ai/models/main-lm" {
         didSet { UserDefaults.standard.set(mainModel, forKey: "lai_main_model"); syncStackConfig() }
     }
     @Published public var mainPort: String = UserDefaults.standard.string(forKey: "lai_main_port") ?? "8080" {
