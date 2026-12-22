@@ -11,6 +11,13 @@ A lightweight, zero-Docker local AI toolkit and MCP server (`local-ai-tools`) fo
 - **Helper Scripts (`bin/`):** `start-ai`, `stop-ai` and `check-ai` wrap the stack manager, and `local-ai-tui` opens a terminal UI. `ai-context` (macOS) and `clean-chats` are OpenCode helpers.
 - **Menu Bar App (`macos/`):** A macOS front end for the stack; build it with `bash macos/build_app.sh`.
 
+## Download the Menu Bar App
+Get `LocalAI-macOS.dmg` from the [latest release](https://github.com/jgoonpkg/Local-ai-tools/releases/latest) and drag **LocalAI** into Applications (Apple Silicon, macOS 13+).
+
+The app only controls the servers; it does not include them. Clone this repository to `~/local-ai`, follow the Quick Start below and put your models in `~/local-ai/models/` (or change the paths in the app's settings).
+
+The app is not notarized, so macOS blocks it the first time. Open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
 ## Quick Start
 1. Create a Python 3.12 virtualenv and install dependencies (`mlx-vlm` is installed only on Apple Silicon):
 
