@@ -9,7 +9,11 @@ APP="LocalAI.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/LocalAI"
-[ -f "AppIcon.icns" ] && cp "AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+# Layered Icon Composer icon: Assets.car plus a fallback AppIcon.icns. Needs full Xcode 26+.
+xcrun actool AppIcon.icon --compile "$APP/Contents/Resources" --app-icon AppIcon \
+    --platform macosx --minimum-deployment-target 26.0 \
+    --output-partial-info-plist .build/AppIcon-partial.plist --errors --warnings --notices >/dev/null
+test -f "$APP/Contents/Resources/Assets.car"
 
 cat << 'PLIST' > "$APP/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
@@ -29,6 +33,8 @@ cat << 'PLIST' > "$APP/Contents/Info.plist"
     <key>LSMinimumSystemVersion</key>
     <string>26.0</string>
     <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>LSUIElement</key>
     <true/>
