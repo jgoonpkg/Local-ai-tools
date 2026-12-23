@@ -66,6 +66,15 @@ class TestStackCLI(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_unreadable_opencode_config_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "opencode.json"
+            for text in ('{"mcp": {},}', '// note\n{}', '[]'):
+                path.write_text(text)
+                with self.assertRaises(ValueError):
+                    stack.write_opencode_config(stack.default_config(), path)
+                self.assertEqual(path.read_text(), text)
+
     def test_opencode_config_includes_provider_and_mcp(self):
         cfg = stack.default_config()
         cfg["main"]["port"] = 8080
