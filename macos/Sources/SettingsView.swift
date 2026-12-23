@@ -253,11 +253,30 @@ struct LogLine: Identifiable, Equatable {
         return lines
     }
 
+    /// Muted timestamp, then the message tinted by severity (info lines only tint the level word).
+    var styled: AttributedString {
+        var stamp = AttributedString()
+        var rest = text[...]
+        if text.first?.isNumber == true, let dash = text.range(of: " - ") {
+            stamp = AttributedString(text[..<dash.upperBound])
+            stamp.foregroundColor = .secondary
+            rest = text[dash.upperBound...]
+        }
+        var message = AttributedString(rest)
+        if severity != .info {
+            message.foregroundColor = severity.color
+        } else if let level = message.range(of: "INFO") {
+            message[level].foregroundColor = .blue.opacity(0.8)
+        }
+        return stamp + message
+    }
+
     #if DEBUG
     static let selfCheck: Void = {
         let lines = parse("INFO: up\nTraceback (most recent call last):\n  File x\n2026 - WARNING - error=1\n", startingAt: 0)
         assert(lines.map(\.severity) == [.info, .error, .error, .warn])
         assert(lines[1].id == 9)
+        assert(String(lines[3].styled.characters) == lines[3].text)  // styling never alters the text
     }()
     #endif
 
@@ -292,12 +311,14 @@ private struct LogsView: View {
     @State private var search = ""
     @State private var shown = Set(LogSeverity.allCases)
     @State private var liveTail = true
+    @State private var hideHealth = false
 
     private var path: String { manager.expand(manager.logsDir) + "/\(manager.selectedLogTab).log" }
 
     private var filtered: [LogLine] {
         lines.filter {
-            shown.contains($0.severity) && (search.isEmpty || $0.text.localizedCaseInsensitiveContains(search))
+            shown.contains($0.severity) && !(hideHealth && $0.text.contains("GET /health"))
+                && (search.isEmpty || $0.text.localizedCaseInsensitiveContains(search))
         }
     }
 
@@ -316,14 +337,13 @@ private struct LogsView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(visible) { line in
-                        Text(line.text)
+                        Text(line.styled)
                             .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(line.severity == .info ? AnyShapeStyle(.primary) : AnyShapeStyle(line.severity.color))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .padding(12)
+                .padding(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 12))
             }
             // Offsets change for every input (wheel, trackpad, scroller, keys). Only a move up with
             // unchanged heights is the user: new lines, filtering and resizing all change a height.
@@ -382,6 +402,10 @@ private struct LogsView: View {
             .labelsHidden()
             .fixedSize()
 
+            Divider()
+                .frame(height: 16)
+                .padding(.horizontal, 3)
+
             ForEach(LogSeverity.allCases, id: \.self) { severity in
                 Toggle(severity.rawValue, isOn: Binding(
                     get: { shown.contains(severity) },
@@ -391,10 +415,16 @@ private struct LogsView: View {
                 .tint(severity.color)
             }
 
+            Toggle("Hide /health", systemImage: "heart.slash", isOn: $hideHealth)
+                .toggleStyle(.button)
+                .help("Hide GET /health lines")
+
             Spacer()
 
             Toggle("Live Tail", systemImage: "arrow.down.to.line", isOn: $liveTail)
                 .toggleStyle(.button)
+                .tint(liveTail ? Color.accentColor : nil)
+                .foregroundStyle(liveTail ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 .help("Scroll up to pause; turn on to jump to the newest line")
             Button("Copy All", systemImage: "doc.on.doc") {
                 NSPasteboard.general.clearContents()
