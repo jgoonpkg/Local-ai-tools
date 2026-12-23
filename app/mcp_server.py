@@ -26,6 +26,8 @@ mcp = MCPServer("local-ai-tools")
 
 NEAR_DUPLICATE_DISTANCE = 0.45
 START_HINT = "run ~/local-ai/bin/start-ai, then retry"
+STOPWORDS = frozenset("a an and are be by can do does for from how i in is it my of on or should shouldn "
+                      "t the to what when which why with".split())
 # An answer that opens with "the sources do not ..." is an abstention.
 ABSTAIN_RE = re.compile(r"(no[,.]\s+)?(the\s+)?(provided\s+|given\s+)?sources?\s+(do(es)?\s+not|don't|doesn't)\s", re.I)
 
@@ -89,14 +91,38 @@ def _scope(category: str | None, source: str | None, skip_commits: bool) -> tupl
     return ("WHERE " + " AND ".join(clauses)) if clauses else "", params
 
 
-def _nearest(conn, blob: bytes, k: int, where: str, params: list) -> list:
+def _word_ranks(rows: list, query: str) -> dict[int, int]:
+    """BM25 rank (1 = best) of each row sharing a meaningful word with the query."""
+    words = [w for w in re.findall(r"\w+", query.lower()) if w not in STOPWORDS]
+    if not words:
+        return {}
+    # shortcut: indexes the scoped rows on every query; persist an FTS table if memory grows past thousands.
+    index = sqlite3.connect(":memory:")
+    try:
+        index.execute("CREATE VIRTUAL TABLE f USING fts5(content)")
+        index.executemany("INSERT INTO f(rowid, content) VALUES (?, ?)", [(r[0], r[3]) for r in rows])
+        hits = index.execute("SELECT rowid FROM f WHERE f MATCH ? ORDER BY bm25(f)",
+                             (" OR ".join(f'"{w}"' for w in words),)).fetchall()
+    finally:
+        index.close()
+    return {rowid: rank for rank, (rowid,) in enumerate(hits, start=1)}
+
+
+def _nearest(conn, blob: bytes, k: int, where: str, params: list, query: str = "") -> list:
     # Filter first, then rank: a vec0 KNN query would apply k before the filter.
-    return conn.execute(
+    rows = conn.execute(
         f"""SELECT d.id, d.source, d.category, d.content, vec_distance_L2(v.embedding, ?) AS dist
             FROM documents d JOIN vec_items v ON v.rowid = d.id
-            {where} ORDER BY dist LIMIT ?""",
-        (blob, *params, k),
+            {where} ORDER BY dist""",
+        (blob, *params),
     ).fetchall()
+    words = _word_ranks(rows, query)
+    if words:
+        # Reciprocal rank fusion of the vector order and the word order.
+        score = {r[0]: 1 / (60 + i) + (1 / (60 + words[r[0]]) if r[0] in words else 0)
+                 for i, r in enumerate(rows, start=1)}
+        rows.sort(key=lambda r: -score[r[0]])
+    return rows[:k]
 
 
 def _record(row) -> dict:
@@ -165,12 +191,12 @@ def save_memory(content: str, source: str | None = None, category: str | None = 
 
 @tool
 def search_memory(query: str, k: int = 5, category: str | None = None, source: str | None = None) -> str:
-    """Semantic search over short saved notes, preferences and decisions. Imported git commits are skipped unless category="commit" or "all". source matches by prefix, e.g. "commit:repo". For document citations use knowledge-mapper query_graph."""
+    """Search short saved notes, preferences and decisions by meaning and shared words (best first). Imported git commits are skipped unless category="commit" or "all". source matches by prefix, e.g. "commit:repo". For document citations use knowledge-mapper query_graph."""
     if not query.strip():
         raise ToolError("query is empty")
     _check_range("k", k, 1, 50)
     with _db() as conn:
-        rows = _nearest(conn, _embed(query), k, *_scope(category, source, True))
+        rows = _nearest(conn, _embed(query), k, *_scope(category, source, True), query=query)
     return _compact([{**_record(r), "distance": round(r[4], 3)} for r in rows])
 
 
@@ -304,7 +330,7 @@ def ask(question: str, k: int = 5, max_tokens: int = 512, category: str | None =
     with _db() as conn:
         if not conn.execute(f"SELECT COUNT(*) FROM documents d {where}", params).fetchone()[0]:
             raise ToolError("no saved memories in scope; save_memory first or pass category=\"all\"")
-        rows = _nearest(conn, _embed(question), k, where, params)
+        rows = _nearest(conn, _embed(question), k, where, params, question)
 
     model_id, port = _main_model_and_port()
     context = "\n\n".join(f"[#{r[0]}] ({r[1]}) {r[3]}" for r in rows)

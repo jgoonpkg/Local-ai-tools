@@ -126,6 +126,13 @@ class MemoryTests(unittest.TestCase):
         hits = json.loads(server.search_memory("filler 1", k=1, category="rare"))
         self.assertEqual([h["content"] for h in hits], ["needle"])
 
+    def test_shared_word_outranks_vector_order(self):
+        for i in range(10):
+            self.save(f"filler {i}")
+        self.save("free hosted runners stall")
+        hits = json.loads(server.search_memory("why do the runners block merging", k=1))
+        self.assertEqual([h["content"] for h in hits], ["free hosted runners stall"])
+
     def test_list_pagination(self):
         for i in range(5):
             self.save(f"n{i}")
