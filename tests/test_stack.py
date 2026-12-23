@@ -1,8 +1,11 @@
 import http.server
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -74,6 +77,21 @@ class TestStackCLI(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     stack.write_opencode_config(stack.default_config(), path)
                 self.assertEqual(path.read_text(), text)
+
+    def test_stop_spares_a_process_that_reused_the_pid(self):
+        with tempfile.TemporaryDirectory() as d:
+            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+            self.addCleanup(proc.wait)
+            self.addCleanup(proc.kill)
+            pid_path = Path(d) / "server.pid"
+            pid_path.write_text(f"{proc.pid}\n")
+            os.utime(pid_path, (time.time() - 3600,) * 2)  # file older than the process
+            self.assertIn("stale", stack.stop_name("server", Path(d)))
+            self.assertIsNone(proc.poll())
+            self.assertFalse(pid_path.exists())
+            pid_path.write_text(f"{proc.pid}\n")
+            stack.stop_name("server", Path(d))
+            self.assertIsNotNone(proc.wait(timeout=5))
 
     def test_opencode_config_includes_provider_and_mcp(self):
         cfg = stack.default_config()
