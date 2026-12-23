@@ -5,6 +5,7 @@ import os
 import socket
 import sqlite3
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -132,6 +133,33 @@ class MemoryTests(unittest.TestCase):
         self.save("free hosted runners stall")
         hits = json.loads(server.search_memory("why do the runners block merging", k=1))
         self.assertEqual([h["content"] for h in hits], ["free hosted runners stall"])
+
+    def cli(self, *args, url=None):
+        env = {**os.environ, "LOCAL_AI_DB": self.db,
+               "EMBED_URL": url or f"http://127.0.0.1:{self.port}/v1/embeddings"}
+        return subprocess.run([sys.executable, memory_cli.__file__, *args], env=env,
+                              capture_output=True, text=True, timeout=30)
+
+    def test_cli_search_matches_search_memory(self):
+        for i in range(10):
+            self.save(f"filler {i}")
+        self.save("free hosted runners stall")
+        self.save("runners commit", category="commit", source="commit:repo:1")
+        query = "why do the runners block merging"
+        for extra, kw in (([], {}), (["all"], {"category": "all"}), (["commit"], {"category": "commit"})):
+            out = self.cli("search", query, "3", *extra)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual([r["id"] for r in json.loads(out.stdout)],
+                             [r["id"] for r in json.loads(server.search_memory(query, k=3, **kw))])
+
+    def test_cli_embedder_offline(self):
+        url = f"http://127.0.0.1:{closed_port()}/v1/embeddings"
+        for args in (("search", "x"), ("save", "me", "general", "x")):
+            out = self.cli(*args, url=url)
+            self.assertEqual((out.returncode, out.stdout), (1, ""))
+            self.assertRegex(out.stderr, "embedder offline.*start-ai")
+            self.assertNotIn("Traceback", out.stderr)
+        self.assertEqual(json.loads(server.list_memories())["memories"], [])
 
     def test_list_pagination(self):
         for i in range(5):
