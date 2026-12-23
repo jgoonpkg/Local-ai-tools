@@ -78,22 +78,25 @@ struct PresetPicker: View {
     @AppStorage("lai_ui_preset") private var selected = ""
     @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    private var morph: Animation? { reduceMotion ? nil : .snappy(duration: 0.28) }
 
     var body: some View {
         let current = self.current
-        return HStack(spacing: 2) {
-            segment("Full", id: "full", current: current) { apply("full") }
-            segment("Light", id: "light", current: current) { apply("light") }
-            segment("Max 32K", id: "max", current: current) { apply("max") }
-            if manager.hasCustomProfile {
-                segment("Custom", id: "custom", current: current) { manager.loadCustomProfile() }
+        let ids = ["full", "light", "max"] + (manager.hasCustomProfile ? ["custom"] : [])
+        let split = current.flatMap { ids.firstIndex(of: $0) } ?? ids.count
+        return GlassEffectContainer(spacing: 0) {
+            HStack(spacing: 2) {
+                ForEach(Array(ids.enumerated()), id: \.element) { index, id in
+                    // Unselected neighbours share one capsule; the selection splits off and morphs.
+                    segment(id, selected: index == split, union: index == split ? nil : index < split ? "before" : "after")
+                }
             }
         }
-        .padding(2)
-        .background(.quaternary.opacity(0.5), in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Preset")
-        .animation(reduceMotion ? nil : .snappy, value: current)
+        .animation(morph, value: current)
     }
 
     /// The preset the live config and server statuses correspond to, if any.
@@ -135,26 +138,27 @@ struct PresetPicker: View {
         }
     }
 
-    private func segment(_ title: String, id: String, current: String?, action: @escaping () -> Void) -> some View {
-        Button {
-            selected = id
-            action()
+    private func segment(_ id: String, selected isSelected: Bool, union: String?) -> some View {
+        let title = ["full": "Full", "light": "Light", "max": "Max 32K", "custom": "Custom"][id] ?? id
+        let accent = Color.accentColor.opacity(reduceTransparency ? 0.6 : 0.35)
+        return Button {
+            withAnimation(morph) {
+                selected = id
+                if id == "custom" { manager.loadCustomProfile() } else { apply(id) }
+            }
         } label: {
             Text(title)
-                .font(.caption.weight(current == id ? .semibold : .regular))
+                .font(.caption.weight(isSelected ? .semibold : .regular))
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
+                .padding(.vertical, 5)
                 .contentShape(Capsule())
-                .background {
-                    if current == id {
-                        Capsule()
-                            .fill(.tint.opacity(0.25))
-                            .matchedGeometryEffect(id: "selection", in: namespace)
-                    }
-                }
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(current == id ? .isSelected : [])
+        .glassEffect(isSelected ? .regular.tint(accent).interactive() : .regular.interactive(), in: .capsule)
+        .glassEffectID(isSelected ? "selection" : id, in: namespace)
+        .glassEffectUnion(id: union, namespace: namespace)
+        .glassEffectTransition(.matchedGeometry)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -168,9 +172,135 @@ extension ServerStatus {
     }
 }
 
+extension ServerManager {
+    /// One state for the enabled servers: all online, all offline, or starting/partial.
+    var overallStatus: ServerStatus {
+        let all = [mainStatus] + (routerEnabled ? [routerStatus] : []) + (embedEnabled ? [embedderStatus] : [])
+        if all.allSatisfy({ $0 == .online }) { return .online }
+        return all.allSatisfy({ $0 == .offline }) ? .offline : .loading
+    }
+}
+
+struct StatusDot: View {
+    let status: ServerStatus
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Image(systemName: "circle.fill")
+            .font(.system(size: 8))
+            .foregroundStyle(status.color)
+            .symbolEffect(.pulse, isActive: status == .loading && !reduceMotion)
+    }
+}
+
+/// Copies, then shows a checkmark briefly.
+struct CopyButton: View {
+    let title: String
+    let text: () -> String
+    var onCopy: () -> Void = {}
+    @State private var copies = 0
+    @State private var copied = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text(), forType: .string)
+            copied = true
+            copies += 1
+            onCopy()
+        } label: {
+            Label(title, systemImage: copied ? "checkmark" : "doc.on.doc")
+                .contentTransition(.symbolEffect(.replace))
+                .symbolEffect(.bounce, value: reduceMotion ? 0 : copies)
+        }
+        .task(id: copies) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(1.2))
+            if !Task.isCancelled { copied = false }
+        }
+    }
+}
+
+private struct ServiceRow: View {
+    let name: String
+    let host: String
+    let port: String
+    let path: String
+    let status: ServerStatus
+    let onCopy: () -> Void
+    let onStart: () -> Void
+    let onStop: () -> Void
+    @State private var hovering = false
+    @Namespace private var namespace
+
+    var body: some View {
+        let endpoint = "http://\(host):\(port)\(path)"
+        let action = status == .offline ? "Start" : "Stop"
+        HStack(spacing: 8) {
+            StatusDot(status: status)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name)
+                    .font(.subheadline)
+                Text(hovering ? "\(host):\(port)" : ":\(port) · \(status.rawValue)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .animation(.default, value: status)
+            }
+            .help(endpoint)
+            Spacer()
+            GlassEffectContainer(spacing: 0) {
+                HStack(spacing: 0) {
+                    CopyButton(title: "Copy \(name) endpoint URL", text: { endpoint }, onCopy: onCopy)
+                        .labelStyle(RowIcon(dimmed: !hovering))
+                        .help("Copy \(endpoint)")
+                        .modifier(RowGlass(namespace: namespace))
+                    Button(action: status == .offline ? onStart : onStop) {
+                        Label("\(action) \(name)", systemImage: status == .offline ? "play.fill" : "stop.fill")
+                            .labelStyle(RowIcon(dimmed: false))
+                    }
+                    .help("\(action) \(name)")
+                    .modifier(RowGlass(namespace: namespace))
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(.quaternary.opacity(hovering ? 0.5 : 0), in: .rect(corners: .concentric(minimum: 8), isUniform: true))
+        .padding(.horizontal, -6)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Icon-only, fixed-size label so the whole glass half is clickable and the title stays spoken.
+private struct RowIcon: LabelStyle {
+    let dimmed: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.icon
+            .font(.caption)
+            .opacity(dimmed ? 0.6 : 1)
+            .frame(width: 30, height: 22)
+            .contentShape(Capsule())
+    }
+}
+
+private struct RowGlass: ViewModifier {
+    let namespace: Namespace.ID
+    func body(content: Content) -> some View {
+        content
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassEffectUnion(id: "actions", namespace: namespace)
+    }
+}
+
 struct MenuBarContentView: View {
     @ObservedObject var manager: ServerManager
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var actions
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -229,10 +359,12 @@ struct MenuBarContentView: View {
                 HStack(spacing: 8) {
                     Button("Start All") { manager.startStack() }
                         .buttonStyle(.glassProminent)
+                        .glassEffectID("start", in: actions)
                         .disabled(manager.mainStatus == .online && (!manager.routerEnabled || manager.routerStatus == .online) && (!manager.embedEnabled || manager.embedderStatus == .online))
 
                     Button("Stop All") { manager.stopStack() }
                         .buttonStyle(.glass)
+                        .glassEffectID("stop", in: actions)
                         .disabled(manager.mainStatus == .offline && manager.routerStatus == .offline && manager.embedderStatus == .offline)
 
                     Spacer()
@@ -242,6 +374,7 @@ struct MenuBarContentView: View {
                         openWindow(id: "settings")
                     }
                     .buttonStyle(.glass)
+                    .glassEffectID("settings", in: actions)
                     .keyboardShortcut(",", modifiers: .command)
                 }
             }
@@ -260,47 +393,16 @@ struct MenuBarContentView: View {
         }
         .padding(14)
         .frame(width: 320)
+        // Lets the popover grow and shrink smoothly when rows or the message appear.
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28),
+                   value: [manager.routerEnabled, manager.embedEnabled, manager.statusMessage.isEmpty, manager.allowLAN])
     }
 
     private func serviceRow(_ name: String, port: String, path: String, status: ServerStatus,
                             onStart: @escaping () -> Void, onStop: @escaping () -> Void) -> some View {
-        let port = port.trimmingCharacters(in: .whitespaces)
-        let host = (manager.allowLAN ? manager.localIPAddress() : nil) ?? "127.0.0.1"
-        let endpoint = "http://\(host):\(port)\(path)"
-        return HStack(spacing: 8) {
-            Circle()
-                .fill(status.color)
-                .frame(width: 8, height: 8)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name)
-                    .font(.subheadline)
-                Text(":\(port) · \(status.rawValue)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.numericText())
-                    .animation(.default, value: status)
-            }
-            .help(endpoint)
-            Spacer()
-            Button {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(endpoint, forType: .string)
-                manager.statusMessage = "Copied \(name) endpoint"
-            } label: {
-                Image(systemName: "doc.on.doc")
-            }
-            .buttonStyle(.borderless)
-            .help("Copy \(endpoint)")
-            .accessibilityLabel("Copy \(name) endpoint URL")
-            Button(action: status == .offline ? onStart : onStop) {
-                Image(systemName: status == .offline ? "play.fill" : "stop.fill")
-                    .frame(width: 12)
-            }
-            .buttonStyle(.glass)
-            .controlSize(.small)
-            .help(status == .offline ? "Start \(name)" : "Stop \(name)")
-            .accessibilityLabel(status == .offline ? "Start \(name)" : "Stop \(name)")
-        }
+        ServiceRow(name: name, host: (manager.allowLAN ? manager.localIPAddress() : nil) ?? "127.0.0.1",
+                   port: port.trimmingCharacters(in: .whitespaces), path: path, status: status,
+                   onCopy: { manager.statusMessage = "Copied \(name) endpoint" },
+                   onStart: onStart, onStop: onStop)
     }
 }
