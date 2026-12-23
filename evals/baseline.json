@@ -1,0 +1,727 @@
+{
+  "timestamp": "2026-12-23T01:22:17.987036+00:00",
+  "mode": "fixture",
+  "k": 3,
+  "ask": true,
+  "corpus_size": 24,
+  "metrics": {
+    "total_cases": 29,
+    "passed_cases": 29,
+    "pass_rate": 1.0,
+    "hit_at_1": 0.92,
+    "hit_at_k": 1.0,
+    "mrr": 0.9533,
+    "filter_accuracy": 1.0,
+    "p50_ms": 1.26,
+    "p95_ms": 1.33,
+    "ask_citation_accuracy": 1.0,
+    "ask_substr_accuracy": 1.0,
+    "ask_ungrounded_total": 0
+  },
+  "cases": [
+    {
+      "id": "bare_metal_pref",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "pref_bare_metal",
+        "local_stack_start",
+        "local_stack_logs"
+      ],
+      "expected_keys": [
+        "pref_bare_metal"
+      ],
+      "latency_ms": 1.17,
+      "ask": {
+        "cited_ids": [
+          1
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.63,
+        "answer_preview": "Prefer lightweight bare-metal binaries and daemons over Docker containers or heavy Electron desktop wrappers. [#1]"
+      }
+    },
+    {
+      "id": "git_commit_trailers",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "pref_git_trailers",
+        "pref_git_staging",
+        "dg_mcp_citations"
+      ],
+      "expected_keys": [
+        "pref_git_trailers"
+      ],
+      "latency_ms": 1.22,
+      "ask": {
+        "cited_ids": [
+          2
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.63,
+        "answer_preview": "Omit Co-Authored-By and all other automated attribution trailers from git commit messages. [#2]"
+      }
+    },
+    {
+      "id": "git_explicit_staging",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "pref_git_staging",
+        "game_audio_fix",
+        "pref_git_trailers"
+      ],
+      "expected_keys": [
+        "pref_git_staging"
+      ],
+      "latency_ms": 1.28,
+      "ask": {
+        "cited_ids": [
+          3
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.57,
+        "answer_preview": "Stage git commits by explicit file path only; never use git add -A or git add dot. [#3]"
+      }
+    },
+    {
+      "id": "hardware_hosts",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "hw_daily_driver",
+        "local_stack_logs",
+        "ci_ubuntu_gate"
+      ],
+      "expected_keys": [
+        "hw_daily_driver"
+      ],
+      "latency_ms": 1.28,
+      "ask": {
+        "cited_ids": [
+          5
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.61,
+        "answer_preview": "Primary daily workstation is devbox-alpha; dedicated headless server node is buildbox-beta with 16 GB RAM. [#5]"
+      }
+    },
+    {
+      "id": "hardware_gpu_box",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "hw_linux_gpu",
+        "local_stack_logs",
+        "hw_daily_driver"
+      ],
+      "expected_keys": [
+        "hw_linux_gpu"
+      ],
+      "latency_ms": 1.24,
+      "ask": {
+        "cited_ids": [
+          6
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.53,
+        "answer_preview": "Linux worker gpu-box has an 8-core x86_64 CPU and CUDA compute capability 7.5 GPU running llama.cpp. [#6]"
+      }
+    },
+    {
+      "id": "ci_pr_gate",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "ci_ubuntu_gate",
+        "game_audio_fix",
+        "game_save_optional"
+      ],
+      "expected_keys": [
+        "ci_ubuntu_gate"
+      ],
+      "latency_ms": 1.23,
+      "ask": {
+        "cited_ids": [
+          7
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.45,
+        "answer_preview": "Use Ubuntu checks as the required PR gate in GitHub Actions; run macOS verification locally via scripts/verify.sh because free macOS runners"
+      }
+    },
+    {
+      "id": "ci_sha_pins",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "ci_sha_pinning",
+        "ci_security_scans",
+        "ci_ubuntu_gate"
+      ],
+      "expected_keys": [
+        "ci_sha_pinning"
+      ],
+      "latency_ms": 1.23,
+      "ask": {
+        "cited_ids": [
+          8
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.55,
+        "answer_preview": "Pin all GitHub Actions in ci-blueprints to full 40-character commit SHAs with trailing version comments. [#8]"
+      }
+    },
+    {
+      "id": "ci_scans",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "ci_security_scans",
+        "ci_sha_pinning",
+        "ci_ubuntu_gate"
+      ],
+      "expected_keys": [
+        "ci_security_scans"
+      ],
+      "latency_ms": 1.25,
+      "ask": {
+        "cited_ids": [
+          9
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.47,
+        "answer_preview": "ci-blueprints security.yml runs gitleaks secret scanning and osv-scanner dependency scanning on pull requests. [#9]"
+      }
+    },
+    {
+      "id": "game_sknode_speed",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "game_speed_rule",
+        "ci_sha_pinning",
+        "game_save_optional"
+      ],
+      "expected_keys": [
+        "game_speed_rule"
+      ],
+      "latency_ms": 1.31,
+      "ask": {
+        "cited_ids": [
+          11
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.6,
+        "answer_preview": "Never name a property speed on any SKNode subclass in HarborGame because it collides with SKNode.speed. [#11]"
+      }
+    },
+    {
+      "id": "game_saves",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "game_save_optional",
+        "pref_bare_metal",
+        "local_stack_start"
+      ],
+      "expected_keys": [
+        "game_save_optional"
+      ],
+      "latency_ms": 1.31,
+      "ask": {
+        "cited_ids": [
+          12
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.6,
+        "answer_preview": "Keep all new GameSaveData fields Optional in HarborGame so older save files remain loadable. [#12]"
+      }
+    },
+    {
+      "id": "game_landmarks",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "game_landmarks",
+        "game_selftest",
+        "game_audio_fix"
+      ],
+      "expected_keys": [
+        "game_landmarks"
+      ],
+      "latency_ms": 1.26,
+      "ask": {
+        "cited_ids": [
+          14
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.54,
+        "answer_preview": "North Pier, Salt Pit, and Ash Point were moved from sea onto land on HarborGame branch fix-harbor-reach. [#14]"
+      }
+    },
+    {
+      "id": "game_audio",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "game_audio_fix",
+        "game_landmarks",
+        "game_selftest"
+      ],
+      "expected_keys": [
+        "game_audio_fix"
+      ],
+      "latency_ms": 1.22,
+      "ask": {
+        "cited_ids": [
+          15
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.42,
+        "answer_preview": "HarborGame audio now restarts cleanly when switching between headphones and speakers. [#15]"
+      }
+    },
+    {
+      "id": "dg_citations",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "dg_mcp_citations",
+        "game_selftest",
+        "pref_git_trailers"
+      ],
+      "expected_keys": [
+        "dg_mcp_citations"
+      ],
+      "latency_ms": 1.31,
+      "ask": {
+        "cited_ids": [
+          16
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.62,
+        "answer_preview": "Use docgraph query_graph with small max_paths of 3 to 5 for byte-verified line citations in documents. [#16]"
+      }
+    },
+    {
+      "id": "local_stack_ports",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "local_stack_ports",
+        "local_stack_logs",
+        "ci_branch_protection"
+      ],
+      "expected_keys": [
+        "local_stack_ports"
+      ],
+      "latency_ms": 1.22,
+      "ask": {
+        "cited_ids": [
+          18
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.57,
+        "answer_preview": "Local stack serves main LM on port 8080, router on port 8081, and embedder on port 8082. [#18]"
+      }
+    },
+    {
+      "id": "local_stack_idle_start",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "local_stack_start",
+        "local_stack_ports",
+        "local_stack_logs"
+      ],
+      "expected_keys": [
+        "local_stack_start"
+      ],
+      "latency_ms": 1.23,
+      "ask": {
+        "cited_ids": [
+          19
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.48,
+        "answer_preview": "Local models stop after 15 idle minutes; run bin/start-ai before calling search_memory or ask. [#19]"
+      }
+    },
+    {
+      "id": "local_stack_log_offload",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "local_stack_logs",
+        "game_audio_fix",
+        "ci_branch_protection"
+      ],
+      "expected_keys": [
+        "local_stack_logs"
+      ],
+      "latency_ms": 1.24,
+      "ask": {
+        "cited_ids": [
+          20
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.51,
+        "answer_preview": "Offload logs and diffs longer than 300 lines to the local 9B helper via local_rag_decide.py; use tail for shorter output. [#20]"
+      }
+    },
+    {
+      "id": "commit_default_skip",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": null,
+      "hit_at_k": null,
+      "reciprocal_rank": null,
+      "hit_keys": [
+        "dg_cargo_verify",
+        "dg_mcp_citations",
+        "ci_ubuntu_gate",
+        "game_save_optional",
+        "ci_sha_pinning"
+      ],
+      "expected_keys": [],
+      "latency_ms": 1.21,
+      "ask": {
+        "cited_ids": [
+          17
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.47,
+        "answer_preview": "docgraph scripts/verify.sh runs cargo test, cargo clippy, cargo build --release --lib, and swift test. [#17]"
+      }
+    },
+    {
+      "id": "commit_explicit_category",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "commit_ci_blueprints_verify",
+        "commit_local_stack_verify",
+        "commit_driftcheck_ci"
+      ],
+      "expected_keys": [
+        "commit_ci_blueprints_verify"
+      ],
+      "latency_ms": 1.17,
+      "ask": {
+        "cited_ids": [
+          24
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.45,
+        "answer_preview": "Add scripts/verify.sh with actionlint and PyYAML syntax checks in ci-blueprints. [#24]"
+      }
+    },
+    {
+      "id": "commit_source_prefix",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "commit_driftcheck_ci"
+      ],
+      "expected_keys": [
+        "commit_driftcheck_ci"
+      ],
+      "latency_ms": 1.2,
+      "ask": null
+    },
+    {
+      "id": "filter_before_k_rare",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "pref_bare_metal"
+      ],
+      "expected_keys": [
+        "pref_concise_replies",
+        "pref_bare_metal",
+        "pref_git_trailers",
+        "pref_git_staging"
+      ],
+      "latency_ms": 1.33,
+      "ask": {
+        "cited_ids": [],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.38,
+        "answer_preview": "The provided sources do not contain the answer to that question."
+      }
+    },
+    {
+      "id": "unanswerable_abstain",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": null,
+      "hit_at_k": null,
+      "reciprocal_rank": null,
+      "hit_keys": [
+        "dg_cargo_verify",
+        "local_stack_logs",
+        "hw_daily_driver"
+      ],
+      "expected_keys": [],
+      "latency_ms": 1.33,
+      "ask": {
+        "cited_ids": [],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.52,
+        "answer_preview": "The provided sources do not contain the answer to that question."
+      }
+    },
+    {
+      "id": "para_host_roles",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "hw_daily_driver",
+        "local_stack_logs",
+        "pref_concise_replies"
+      ],
+      "expected_keys": [
+        "hw_daily_driver"
+      ],
+      "latency_ms": 1.29,
+      "ask": {
+        "cited_ids": [
+          5
+        ],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.56,
+        "answer_preview": "Primary daily workstation is devbox-alpha; dedicated headless server node is buildbox-beta with 16 GB RAM. [#5]"
+      }
+    },
+    {
+      "id": "para_old_saves",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "game_save_optional",
+        "pref_concise_replies",
+        "local_stack_logs"
+      ],
+      "expected_keys": [
+        "game_save_optional"
+      ],
+      "latency_ms": 1.29,
+      "ask": null
+    },
+    {
+      "id": "para_macos_runner",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": false,
+      "hit_at_k": true,
+      "reciprocal_rank": 0.3333333333333333,
+      "hit_keys": [
+        "local_stack_ports",
+        "local_stack_logs",
+        "ci_ubuntu_gate"
+      ],
+      "expected_keys": [
+        "ci_ubuntu_gate"
+      ],
+      "latency_ms": 1.31,
+      "ask": null
+    },
+    {
+      "id": "dup_driftcheck_current",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": false,
+      "hit_at_k": true,
+      "reciprocal_rank": 0.5,
+      "hit_keys": [
+        "commit_driftcheck_old_ci",
+        "commit_driftcheck_ci"
+      ],
+      "expected_keys": [
+        "commit_driftcheck_ci"
+      ],
+      "latency_ms": 1.27,
+      "ask": null
+    },
+    {
+      "id": "dup_source_prefix_old",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "commit_driftcheck_old_ci"
+      ],
+      "expected_keys": [
+        "commit_driftcheck_old_ci"
+      ],
+      "latency_ms": 1.23,
+      "ask": null
+    },
+    {
+      "id": "filter_k1_ci_vs_dg",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
+      "hit_keys": [
+        "ci_ubuntu_gate"
+      ],
+      "expected_keys": [
+        "ci_ubuntu_gate"
+      ],
+      "latency_ms": 1.26,
+      "ask": null
+    },
+    {
+      "id": "leak_local_stack_tests",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": null,
+      "hit_at_k": null,
+      "reciprocal_rank": null,
+      "hit_keys": [
+        "dg_mcp_citations",
+        "local_stack_ports",
+        "ci_ubuntu_gate",
+        "game_speed_rule",
+        "ci_sha_pinning"
+      ],
+      "expected_keys": [],
+      "latency_ms": 1.27,
+      "ask": {
+        "cited_ids": [],
+        "ungrounded_ids": [],
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1.57,
+        "answer_preview": "The provided sources do not contain the answer to that question."
+      }
+    },
+    {
+      "id": "abstain_near_topic",
+      "passed": true,
+      "filter_ok": true,
+      "hit_at_1": null,
+      "hit_at_k": null,
+      "reciprocal_rank": null,
+      "hit_keys": [
+        "hw_daily_driver",
+        "local_stack_logs",
+        "dg_mcp_citations"
+      ],
+      "expected_keys": [],
+      "latency_ms": 1.29,
+      "ask": null
+    }
+  ]
+}
