@@ -238,10 +238,20 @@ public final class ServerManager: ObservableObject {
     private func pidFile(_ name: String) -> String { expand(logsDir) + "/\(name).pid" }
     private func logFile(_ name: String) -> String { expand(logsDir) + "/\(name).log" }
 
+    // A process younger than its PID file means the number was reused by something else.
+    private func isOurProcess(_ pid: Int32, pidFile path: String) -> Bool {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+              let written = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+        else { return false }
+        return Double(info.pbi_start_tvsec) <= written.timeIntervalSince1970 + 5
+    }
+
     private func isPidAlive(_ name: String) -> Bool {
         guard let str = try? String(contentsOfFile: pidFile(name), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
               let pid = Int32(str), pid > 0 else { return false }
-        return kill(pid, 0) == 0
+        return isOurProcess(pid, pidFile: pidFile(name))
     }
 
     private func checkHealth(port: String) async -> Bool {
@@ -526,7 +536,7 @@ public final class ServerManager: ObservableObject {
     private func stopServer(name: String, sync: Bool = false) {
         let pf = pidFile(name)
         guard let str = try? String(contentsOfFile: pf, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
-              let pid = Int32(str), pid > 0 else {
+              let pid = Int32(str), pid > 0, isOurProcess(pid, pidFile: pf) else {
             try? FileManager.default.removeItem(atPath: pf)
             return
         }
