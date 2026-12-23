@@ -126,32 +126,13 @@ struct PresetPicker: View {
     }
 
     private func apply(_ id: String) {
+        // startMain() is a no-op on a running server, so a new KV size would silently not apply.
         let wasRunning = manager.mainStatus != .offline
         let oldKV = manager.mainKVSize
         manager.applyPreset(id)
-        // startMain() is a no-op on a running server, so a new KV size needs a restart.
-        if id != "light", wasRunning, manager.mainKVSize != oldKV, manager.serverModule == "mlx_vlm.server" {
-            Task { await restartMain() }
+        if id != "light", wasRunning, manager.mainKVSize != oldKV {
+            manager.statusMessage = "Stop and start Main Model to apply the new KV size"
         }
-    }
-
-    @MainActor func restartMain() async {
-        let pidFile = manager.expand(manager.logsDir) + "/server.pid"
-        // No pid file means the server isn't one we can stop.
-        guard FileManager.default.fileExists(atPath: pidFile) else {
-            manager.statusMessage = "Restart Main Model to apply the new KV size"
-            return
-        }
-        manager.stopMain()
-        manager.statusMessage = "Restarting Main Model…"
-        // stopMain() returns before the process exits; starting early would lose the new pid file.
-        for _ in 0..<80 where FileManager.default.fileExists(atPath: pidFile) {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        // "Stopped." means Stop All was pressed while we waited.
-        guard !FileManager.default.fileExists(atPath: pidFile), manager.statusMessage != "Stopped." else { return }
-        manager.mainStatus = .offline  // a poll during shutdown may have set it back
-        manager.startMain()
     }
 
     private func segment(_ title: String, id: String, current: String?, action: @escaping () -> Void) -> some View {
