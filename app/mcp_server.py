@@ -53,6 +53,8 @@ def _db():
     try:
         conn = memory_cli.connect()
         yield conn
+    except memory_cli.EmbedderError as exc:
+        raise ToolError(str(exc)) from exc
     except sqlite3.Error as exc:
         raise ToolError(f"memory database error ({path}): {exc}") from exc
     finally:
