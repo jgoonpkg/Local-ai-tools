@@ -471,6 +471,7 @@ private struct LogsView: View {
                 ))
                 .toggleStyle(.button)
                 .tint(severity.color)
+            .fixedSize()
             }
 
             Toggle("Hide /health", systemImage: "heart.slash", isOn: $hideHealth)
