@@ -162,6 +162,14 @@ class MemoryTests(unittest.TestCase):
             with self.assertRaisesRegex(ToolError, "main model offline.*start-ai"):
                 server.ask("indentation?")
 
+    def test_abstention_drops_stray_citations(self):
+        mid = self.save("I prefer tabs")["id"]
+        stray = f"No, the sources do not contain that; verify.sh is mentioned [#{mid}]."
+        with mock.patch.object(FakeModel, "answer", stray):
+            self.assertEqual(server.ask("tests?"),
+                             "No, the sources do not contain that; verify.sh is mentioned."
+                             f"\nretrieved, none cited: #{mid}")
+
     def test_missing_database_is_not_created(self):
         missing = str(Path(self.dir.name) / "nope.db")
         with mock.patch.object(memory_cli, "DB_PATH", missing):
