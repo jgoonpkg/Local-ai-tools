@@ -22,9 +22,6 @@ git -C ~/local-ai status -s 2>/dev/null
 echo -e "\n=== DIRECTORY TREE ==="
 ls -la ~/local-ai ~/local-ai/app ~/local-ai/bin ~/.config/opencode
 
-echo -e "\n=== OPENCODE CONFIG (~/.config/opencode/opencode.jsonc) ==="
-cat ~/.config/opencode/opencode.jsonc
-
 echo -e "\n=== AGENTS.MD (~/.config/opencode/AGENTS.md) ==="
 cat ~/.config/opencode/AGENTS.md
 
