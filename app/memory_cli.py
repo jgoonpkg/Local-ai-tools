@@ -25,6 +25,8 @@ def configured_embedder() -> str:
 
 
 EMBED_MODEL = os.environ.get("EMBED_MODEL") or configured_embedder()
+# Qwen3 embedders are trained to see this line on queries only, never on stored text.
+QUERY_INSTRUCTION = "Instruct: Given a search query, retrieve relevant passages that answer the query\nQuery:"
 START_HINT = "run ~/local-ai/bin/start-ai, then retry"
 STOPWORDS = frozenset("a an and are be by can do does for from how i in is it my of on or should shouldn "
                       "t the to what when which why with".split())
@@ -50,8 +52,10 @@ class EmbedderError(RuntimeError):
     pass
 
 
-def embed(text: str) -> bytes:
+def embed(text: str, query: bool = False) -> bytes:
     url = EMBED_URL
+    if query and "qwen3" in Path(EMBED_MODEL).name.lower():
+        text = QUERY_INSTRUCTION + text
     try:
         return get_embedding(text)
     except urllib.error.HTTPError as exc:
@@ -132,7 +136,7 @@ if __name__ == "__main__":
         if not 1 <= k <= 50:
             sys.exit("k must be between 1 and 50")
         try:
-            blob = embed(query)
+            blob = embed(query, query=True)
         except EmbedderError as exc:
             sys.exit(str(exc))
         rows = nearest(conn, blob, k, *scope(category, None, True), query=query)

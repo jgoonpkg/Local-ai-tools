@@ -177,6 +177,15 @@ class MemoryTests(unittest.TestCase):
             with self.assertRaises(ToolError):
                 call()
 
+    def test_only_qwen3_queries_get_the_instruction(self):
+        sent = []
+        with mock.patch.object(memory_cli, "get_embedding", sent.append):
+            for model in ("embedder-qwen3-0.6b-8bit", "embedder"):
+                with mock.patch.object(memory_cli, "EMBED_MODEL", model):
+                    memory_cli.embed("q", query=True)
+                    memory_cli.embed("saved")
+        self.assertEqual(sent, [memory_cli.QUERY_INSTRUCTION + "q", "saved", "q", "saved"])
+
     def test_embedder_offline(self):
         self.save("kept")
         with mock.patch.object(memory_cli, "EMBED_URL", f"http://127.0.0.1:{closed_port()}/v1/embeddings"):
