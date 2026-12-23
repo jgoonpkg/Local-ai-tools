@@ -28,9 +28,10 @@ SERVERS = {
 WRITE_TOOLS = {"save_memory", "ingest_document"}
 
 # Never listed: ask (nested call to this same model), delete_memory, remove_document.
+# No web fetch: a hostile page could make the model put private text into a URL.
 SAFE_TOOLS = {
     "knowledge-mapper": ["query_graph", "list_documents", "verify_graph", "ingest_document"],
-    "local-ai-tools": ["search_memory", "list_memories", "save_memory", "fetch_clean_page", "read_pdf"],
+    "local-ai-tools": ["search_memory", "list_memories", "save_memory", "read_pdf"],
 }
 
 INSTRUCTIONS = (
