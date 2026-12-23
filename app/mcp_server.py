@@ -26,6 +26,8 @@ mcp = MCPServer("local-ai-tools")
 
 NEAR_DUPLICATE_DISTANCE = 0.45
 START_HINT = "run ~/local-ai/bin/start-ai, then retry"
+# An answer that opens with "the sources do not ..." is an abstention.
+ABSTAIN_RE = re.compile(r"(no[,.]\s+)?(the\s+)?(provided\s+|given\s+)?sources?\s+(do(es)?\s+not|don't|doesn't)\s", re.I)
 
 
 def tool(fn):
@@ -309,7 +311,7 @@ def ask(question: str, k: int = 5, max_tokens: int = 512, category: str | None =
     payload = {
         "model": model_id,
         "messages": [
-            {"role": "system", "content": "Answer briefly, using only the sources. Cite the source id, like [#12], after each claim it supports. If the sources do not contain the answer, say so in one sentence."},
+            {"role": "system", "content": "Answer briefly, using only the sources. Cite the source id, like [#12], after each claim it supports. If the sources do not contain the answer, say so in one sentence without citing any source id."},
             {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"},
         ],
         "max_tokens": max_tokens,
@@ -334,6 +336,9 @@ def ask(question: str, k: int = 5, max_tokens: int = 512, category: str | None =
     answer = (message.get("content") or "").strip()
     if not answer:
         raise ToolError("main model returned no answer (its token budget may have gone to reasoning); raise max_tokens")
+    if ABSTAIN_RE.match(answer):
+        # shortcut: also drops citations from a partial answer that opens this way; revisit if that shows up.
+        answer = re.sub(r"\s*\[#\d+(?:\s*,\s*#\d+)*\]|\s*#\d+", "", answer)
     cited = [r[0] for r in rows if re.search(rf"#{r[0]}(?!\d)", answer)]
     label, ids = ("sources", cited) if cited else ("retrieved, none cited", [r[0] for r in rows])
     return f"{answer}\n{label}: {', '.join(f'#{i}' for i in ids)}"
