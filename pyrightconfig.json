@@ -1,0 +1,7 @@
+{
+  "include": ["app", "scripts", "tests"],
+  "extraPaths": ["app", "scripts"],
+  "venvPath": ".",
+  "venv": ".venv",
+  "pythonVersion": "3.12"
+}
