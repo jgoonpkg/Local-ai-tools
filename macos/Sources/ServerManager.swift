@@ -248,9 +248,12 @@ public final class ServerManager: ObservableObject {
         return Double(info.pbi_start_tvsec) <= written.timeIntervalSince1970 + 5
     }
 
+    private func readPid(_ path: String) -> Int32? {
+        (try? String(contentsOfFile: path, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+
     private func isPidAlive(_ name: String) -> Bool {
-        guard let str = try? String(contentsOfFile: pidFile(name), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
-              let pid = Int32(str), pid > 0 else { return false }
+        guard let pid = readPid(pidFile(name)), pid > 0 else { return false }
         return isOurProcess(pid, pidFile: pidFile(name))
     }
 
@@ -511,9 +514,11 @@ public final class ServerManager: ObservableObject {
         p.standardOutput = handle
         p.standardError = handle
         let pf = pidFile(name)
-        p.terminationHandler = { [weak self] _ in
+        p.terminationHandler = { [weak self] ended in
             DispatchQueue.main.async {
                 guard let self else { return }
+                // A quick restart has already recorded a newer process; leave its state alone.
+                if let current = self.readPid(pf), current != ended.processIdentifier { return }
                 switch name {
                 case "server": self.didStartMain = false
                 case "router": self.didStartRouter = false
@@ -535,8 +540,7 @@ public final class ServerManager: ObservableObject {
 
     private func stopServer(name: String, sync: Bool = false) {
         let pf = pidFile(name)
-        guard let str = try? String(contentsOfFile: pf, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
-              let pid = Int32(str), pid > 0, isOurProcess(pid, pidFile: pf) else {
+        guard let pid = readPid(pf), pid > 0, isOurProcess(pid, pidFile: pf) else {
             try? FileManager.default.removeItem(atPath: pf)
             return
         }
@@ -549,7 +553,8 @@ public final class ServerManager: ObservableObject {
             if kill(pid, 0) == 0 {
                 kill(pid, SIGKILL)
             }
-            try? FileManager.default.removeItem(atPath: pf)
+            // The server may have been started again while this one was shutting down.
+            if self.readPid(pf) == pid { try? FileManager.default.removeItem(atPath: pf) }
         }
         if sync {
             terminate()
