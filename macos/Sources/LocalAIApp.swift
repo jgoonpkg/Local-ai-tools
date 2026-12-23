@@ -74,7 +74,8 @@ struct MenuBarContentView: View {
                 Button(action: { manager.refreshStatus() }) {
                     Image(systemName: "arrow.clockwise")
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.glass)
+                .controlSize(.small)
                 .accessibilityLabel("Refresh server status")
             }
 
@@ -104,15 +105,17 @@ struct MenuBarContentView: View {
                           onStart: { manager.startEmbedder() }, onStop: { manager.stopEmbedder() })
             }
 
-            HStack(spacing: 6) {
-                Button("Full") { manager.applyPreset("full") }
-                Button("Light") { manager.applyPreset("light") }
-                Button("Max 32K") { manager.applyPreset("max") }
-                if manager.hasCustomProfile {
-                    Button("Custom") { manager.loadCustomProfile() }
+            GlassEffectContainer(spacing: 4) {
+                HStack(spacing: 6) {
+                    Button("Full") { manager.applyPreset("full") }
+                    Button("Light") { manager.applyPreset("light") }
+                    Button("Max 32K") { manager.applyPreset("max") }
+                    if manager.hasCustomProfile {
+                        Button("Custom") { manager.loadCustomProfile() }
+                    }
                 }
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.glass)
             .controlSize(.mini)
 
             if !manager.statusMessage.isEmpty {
@@ -121,22 +124,24 @@ struct MenuBarContentView: View {
                     .foregroundStyle(.secondary)
             }
 
-            HStack(spacing: 8) {
-                Button("Start All") { manager.startStack() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(manager.mainStatus == .online && (!manager.routerEnabled || manager.routerStatus == .online) && (!manager.embedEnabled || manager.embedderStatus == .online))
+            GlassEffectContainer(spacing: 4) {
+                HStack(spacing: 8) {
+                    Button("Start All") { manager.startStack() }
+                        .buttonStyle(.glassProminent)
+                        .disabled(manager.mainStatus == .online && (!manager.routerEnabled || manager.routerStatus == .online) && (!manager.embedEnabled || manager.embedderStatus == .online))
 
-                Button("Stop All") { manager.stopStack() }
-                    .buttonStyle(.bordered)
-                    .disabled(manager.mainStatus == .offline && manager.routerStatus == .offline && manager.embedderStatus == .offline)
+                    Button("Stop All") { manager.stopStack() }
+                        .buttonStyle(.glass)
+                        .disabled(manager.mainStatus == .offline && manager.routerStatus == .offline && manager.embedderStatus == .offline)
 
-                Spacer()
+                    Spacer()
 
-                Button("Settings & Logs") {
-                    NSApp.activate(ignoringOtherApps: true)
-                    openWindow(id: "settings")
+                    Button("Settings & Logs") {
+                        NSApp.activate(ignoringOtherApps: true)
+                        openWindow(id: "settings")
+                    }
+                    .buttonStyle(.glass)
                 }
-                .buttonStyle(.bordered)
             }
 
             Divider()
@@ -171,7 +176,7 @@ struct MenuBarContentView: View {
                     Image(systemName: status == .offline ? "play.fill" : "stop.fill")
                         .font(.caption2)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.glass)
                 .controlSize(.mini)
                 .accessibilityLabel(status == .offline ? "Start \(title)" : "Stop \(title)")
             }

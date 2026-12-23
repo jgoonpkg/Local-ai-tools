@@ -26,6 +26,8 @@ cat << 'PLIST' > "$APP/Contents/Info.plist"
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
     <string>0.1.1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>26.0</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>LSUIElement</key>
