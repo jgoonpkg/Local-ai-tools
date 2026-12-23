@@ -33,6 +33,10 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(local_worker.overwrites({"replace": True}))
         self.assertFalse(local_worker.overwrites({"content": "x"}))
 
+    def test_worker_cannot_fetch_web_pages(self):
+        for allow_writes in (False, True):
+            self.assertNotIn("fetch_clean_page", names(local_worker.select_tools(allow_writes)))
+
     def test_model_resolution(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"LOCAL_WORKER_MODEL": ""}):
             stack = Path(d) / "stack.json"
