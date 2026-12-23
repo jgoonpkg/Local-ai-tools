@@ -4,7 +4,6 @@ import subprocess
 import os
 import re
 import socket
-import struct
 import sqlite3
 import sys
 import urllib.error
@@ -25,9 +24,6 @@ from doc_tool import read_pdf as _read_pdf
 mcp = MCPServer("local-ai-tools")
 
 NEAR_DUPLICATE_DISTANCE = 0.45
-START_HINT = "run ~/local-ai/bin/start-ai, then retry"
-STOPWORDS = frozenset("a an and are be by can do does for from how i in is it my of on or should shouldn "
-                      "t the to what when which why with".split())
 # An answer that opens with "the sources do not ..." is an abstention.
 ABSTAIN_RE = re.compile(r"(no[,.]\s+)?(the\s+)?(provided\s+|given\s+)?sources?\s+(do(es)?\s+not|don't|doesn't)\s", re.I)
 
@@ -66,63 +62,10 @@ def _db():
 
 
 def _embed(text: str) -> bytes:
-    url = memory_cli.EMBED_URL
     try:
-        return memory_cli.get_embedding(text)
-    except urllib.error.HTTPError as exc:
-        raise ToolError(f"embedder at {url} returned HTTP {exc.code}; it may still be loading, retry shortly") from exc
-    except (OSError, http.client.HTTPException) as exc:
-        raise ToolError(f"embedder offline at {url}; {START_HINT}") from exc
-    except (ValueError, KeyError, IndexError, TypeError, struct.error) as exc:
-        raise ToolError(f"embedder at {url} sent an unexpected response: {exc!r}") from exc
-
-
-def _scope(category: str | None, source: str | None, skip_commits: bool) -> tuple[str, list]:
-    """SQL filter for the documents table (alias d). category "all" disables the commit default."""
-    clauses, params = [], []
-    if category and category != "all":
-        clauses.append("d.category = ?")
-        params.append(category)
-    if source:
-        clauses.append("substr(d.source, 1, length(?)) = ?")
-        params += [source, source]
-    if skip_commits and not category and not (source or "").startswith("commit"):
-        clauses.append("d.category != 'commit'")
-    return ("WHERE " + " AND ".join(clauses)) if clauses else "", params
-
-
-def _word_ranks(rows: list, query: str) -> dict[int, int]:
-    """BM25 rank (1 = best) of each row sharing a meaningful word with the query."""
-    words = [w for w in re.findall(r"\w+", query.lower()) if w not in STOPWORDS]
-    if not words:
-        return {}
-    # shortcut: indexes the scoped rows on every query; persist an FTS table if memory grows past thousands.
-    index = sqlite3.connect(":memory:")
-    try:
-        index.execute("CREATE VIRTUAL TABLE f USING fts5(content)")
-        index.executemany("INSERT INTO f(rowid, content) VALUES (?, ?)", [(r[0], r[3]) for r in rows])
-        hits = index.execute("SELECT rowid FROM f WHERE f MATCH ? ORDER BY bm25(f)",
-                             (" OR ".join(f'"{w}"' for w in words),)).fetchall()
-    finally:
-        index.close()
-    return {rowid: rank for rank, (rowid,) in enumerate(hits, start=1)}
-
-
-def _nearest(conn, blob: bytes, k: int, where: str, params: list, query: str = "") -> list:
-    # Filter first, then rank: a vec0 KNN query would apply k before the filter.
-    rows = conn.execute(
-        f"""SELECT d.id, d.source, d.category, d.content, vec_distance_L2(v.embedding, ?) AS dist
-            FROM documents d JOIN vec_items v ON v.rowid = d.id
-            {where} ORDER BY dist""",
-        (blob, *params),
-    ).fetchall()
-    words = _word_ranks(rows, query)
-    if words:
-        # Reciprocal rank fusion of the vector order and the word order.
-        score = {r[0]: 1 / (60 + i) + (1 / (60 + words[r[0]]) if r[0] in words else 0)
-                 for i, r in enumerate(rows, start=1)}
-        rows.sort(key=lambda r: -score[r[0]])
-    return rows[:k]
+        return memory_cli.embed(text)
+    except memory_cli.EmbedderError as exc:
+        raise ToolError(str(exc)) from exc
 
 
 def _record(row) -> dict:
@@ -163,7 +106,7 @@ def save_memory(content: str, source: str | None = None, category: str | None = 
 
         blob = _embed(content)
         similar = [
-            r[0] for r in _nearest(conn, blob, 4, *_scope(None, None, True))
+            r[0] for r in memory_cli.nearest(conn, blob, 4, *memory_cli.scope(None, None, True))
             if r[0] != id and r[4] <= NEAR_DUPLICATE_DISTANCE
         ][:3]
 
@@ -196,7 +139,7 @@ def search_memory(query: str, k: int = 5, category: str | None = None, source: s
         raise ToolError("query is empty")
     _check_range("k", k, 1, 50)
     with _db() as conn:
-        rows = _nearest(conn, _embed(query), k, *_scope(category, source, True), query=query)
+        rows = memory_cli.nearest(conn, _embed(query), k, *memory_cli.scope(category, source, True), query=query)
     return _compact([{**_record(r), "distance": round(r[4], 3)} for r in rows])
 
 
@@ -205,7 +148,7 @@ def list_memories(limit: int = 20, category: str | None = None, source: str | No
                   before_id: int | None = None) -> str:
     """List saved memories newest first (all categories), without the embedder. Page with before_id; source matches by prefix."""
     _check_range("limit", limit, 1, 100)
-    where, params = _scope(category, source, False)
+    where, params = memory_cli.scope(category, source, False)
     if before_id is not None:
         where += (" AND " if where else "WHERE ") + "d.id < ?"
         params.append(before_id)
@@ -326,11 +269,11 @@ def ask(question: str, k: int = 5, max_tokens: int = 512, category: str | None =
         raise ToolError("question is empty")
     _check_range("k", k, 1, 20)
     _check_range("max_tokens", max_tokens, 1, 4096)
-    where, params = _scope(category, None, True)
+    where, params = memory_cli.scope(category, None, True)
     with _db() as conn:
         if not conn.execute(f"SELECT COUNT(*) FROM documents d {where}", params).fetchone()[0]:
             raise ToolError("no saved memories in scope; save_memory first or pass category=\"all\"")
-        rows = _nearest(conn, _embed(question), k, where, params, question)
+        rows = memory_cli.nearest(conn, _embed(question), k, where, params, question)
 
     model_id, port = _main_model_and_port()
     context = "\n\n".join(f"[#{r[0]}] ({r[1]}) {r[3]}" for r in rows)
@@ -355,7 +298,7 @@ def ask(question: str, k: int = 5, max_tokens: int = 512, category: str | None =
     except TimeoutError as exc:
         raise ToolError(f"main model on :{port} timed out; retry or lower k/max_tokens") from exc
     except (OSError, http.client.HTTPException) as exc:
-        raise ToolError(f"main model offline on :{port}; {START_HINT}. search_memory works with the embedder alone") from exc
+        raise ToolError(f"main model offline on :{port}; {memory_cli.START_HINT}. search_memory works with the embedder alone") from exc
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         raise ToolError(f"main model on :{port} sent an unexpected response: {exc!r}") from exc
 
