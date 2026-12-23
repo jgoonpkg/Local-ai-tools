@@ -12,7 +12,19 @@ import sqlite_vec
 
 DB_PATH = os.environ.get("LOCAL_AI_DB", str(Path.home() / "local-ai" / "vectordb" / "memory.db"))
 EMBED_URL = os.environ.get("EMBED_URL", "http://localhost:8082/v1/embeddings")
-EMBED_MODEL = os.environ.get("EMBED_MODEL", str(Path.home() / "local-ai" / "models" / "embedder"))
+
+
+def configured_embedder() -> str:
+    """The embedder named in stack.json, so memory follows a model switch."""
+    default = str(Path.home() / "local-ai" / "models" / "embedder")
+    try:
+        cfg = json.loads((Path.home() / ".config" / "local-ai" / "stack.json").read_text())
+        return str(Path(cfg["embedder"]["model"]).expanduser())
+    except (OSError, ValueError, KeyError, TypeError):
+        return default
+
+
+EMBED_MODEL = os.environ.get("EMBED_MODEL") or configured_embedder()
 START_HINT = "run ~/local-ai/bin/start-ai, then retry"
 STOPWORDS = frozenset("a an and are be by can do does for from how i in is it my of on or should shouldn "
                       "t the to what when which why with".split())

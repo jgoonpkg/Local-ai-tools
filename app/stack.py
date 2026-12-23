@@ -45,6 +45,7 @@ def default_config() -> dict:
         "main": {"enabled": True, "port": 8080, "model": str(DEFAULT_BASE / "models/main-lm")},
         "router": {"enabled": True, "port": 8081, "model": str(DEFAULT_BASE / "models/router")},
         "embedder": {"enabled": True, "port": 8082, "model": str(DEFAULT_BASE / "models/embedder")},
+        "extra": [],  # [{"label", "model", "port"}]: user-labelled models
         "external": {"url": "http://127.0.0.1:11434/v1", "ollama_context_length": 24576},
     }
 
@@ -78,6 +79,11 @@ def resolve_backend(os_name: str, arch: str, requested: str) -> str:
     return "llama_cpp"
 
 
+def _router_model_flag(model: str) -> str:
+    """A reranker loaded with --model sits in the text slot and /v1/rerank loads a second copy."""
+    return "--reranker-model" if "reranker" in Path(model).name.lower() else "--model"
+
+
 def plan_processes(
     os_name: str,
     arch: str,
@@ -105,17 +111,18 @@ def plan_processes(
                 "--port", str(cfg["main"]["port"]),
                 "--model", expand(cfg["main"]["model"]),
                 "--max-kv-size", str(ctx),
-                "--kv-bits", str(cfg.get("kv_bits", "4")),
                 "--thinking-budget", str(cfg.get("thinking_budget", "1024")),
                 "--max-num-seqs", "1",
             ]
+            if str(cfg.get("kv_bits", "4")):  # empty keeps the KV cache unquantized (fp16)
+                cmd += ["--kv-bits", str(cfg.get("kv_bits", "4"))]
             env = {"APC_ENABLED": "1", "APC_NUM_BLOCKS": "64"} if cfg.get("apc", True) else {}
             specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd, env))
         if cfg["router"].get("enabled", True):
             cmd = [
                 py, "-m", "mlx_vlm.server", "--host", bind_host,
                 "--port", str(cfg["router"]["port"]),
-                "--model", expand(cfg["router"]["model"]),
+                _router_model_flag(cfg["router"]["model"]), expand(cfg["router"]["model"]),
                 "--max-kv-size", str(r_ctx),
                 "--max-num-seqs", "1",
             ]
@@ -127,6 +134,14 @@ def plan_processes(
                 "--embedding-model", expand(cfg["embedder"]["model"]),
             ]
             specs.append(ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd))
+        for extra in cfg.get("extra", []):
+            cmd = [
+                py, "-m", "mlx_vlm.server", "--host", bind_host,
+                "--port", str(extra["port"]),
+                "--model", expand(extra["model"]),
+                "--max-num-seqs", "1",
+            ]
+            specs.append(ProcessSpec(f"extra-{int(extra['port'])}", int(extra["port"]), cmd))
         return backend, specs
 
     if backend == "llama_cpp":
@@ -154,6 +169,14 @@ def plan_processes(
                 "--embeddings", "-np", "1", "-ngl", str(ngl),
             ]
             specs.append(ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd))
+        for extra in cfg.get("extra", []):
+            cmd = [
+                "llama-server", "--host", bind_host,
+                "--port", str(extra["port"]),
+                "-m", expand(extra["model"]),
+                "-np", "1", "-ngl", str(ngl),
+            ]
+            specs.append(ProcessSpec(f"extra-{int(extra['port'])}", int(extra["port"]), cmd))
         return backend, specs
 
     raise ValueError(f"Unknown backend: {backend}")
