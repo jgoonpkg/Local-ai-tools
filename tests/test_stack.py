@@ -55,7 +55,7 @@ class TestStackCLI(unittest.TestCase):
             def do_GET(self):
                 self.send_response(Handler.code)
                 self.end_headers()
-            def log_message(self, *args): pass
+            def log_message(self, format, *args): pass
 
         srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
         port = srv.server_address[1]
@@ -85,7 +85,7 @@ class TestStackCLI(unittest.TestCase):
             self.addCleanup(proc.kill)
             pid_path = Path(d) / "server.pid"
             pid_path.write_text(f"{proc.pid}\n")
-            os.utime(pid_path, (time.time() - 3600,) * 2)  # file older than the process
+            os.utime(pid_path, (time.time() - 3600, time.time() - 3600))  # file older than the process
             self.assertIn("stale", stack.stop_name("server", Path(d)))
             self.assertIsNone(proc.poll())
             self.assertFalse(pid_path.exists())

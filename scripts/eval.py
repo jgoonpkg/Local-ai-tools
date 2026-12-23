@@ -83,7 +83,7 @@ def _make_fixture_handler(id_to_content: dict[int, str]):
             self.end_headers()
             self.wfile.write(raw)
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
     return FixtureHandler
