@@ -1,195 +1,541 @@
 import SwiftUI
 
+private enum Pane: String, CaseIterable, Identifiable {
+    case general = "General", runtime = "Runtime", main = "Main Model"
+    case router = "Router", embedder = "Embedder", logs = "Logs"
+
+    var id: Self { self }
+    var icon: String {
+        switch self {
+        case .general: "gearshape"
+        case .runtime: "terminal"
+        case .main: "cpu"
+        case .router: "arrow.triangle.branch"
+        case .embedder: "square.grid.3x3"
+        case .logs: "doc.text.magnifyingglass"
+        }
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var manager: ServerManager
+    @State private var pane: Pane = .general
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                GroupBox("Profiles, Network & Lifecycle") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Text("Presets:")
-                                .frame(width: 110, alignment: .trailing)
-                            Button("Full 3-Port") { manager.applyPreset("full") }
-                            Button("Light Mode") { manager.applyPreset("light") }
-                            Button("Main 32K") { manager.applyPreset("max") }
-                            Spacer()
-                            Button("Save Custom") { manager.saveCustomProfile() }
-                            Button("Load Custom") { manager.loadCustomProfile() }
-                                .disabled(!manager.hasCustomProfile)
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+        NavigationSplitView {
+            List(Pane.allCases, selection: $pane) { item in
+                Label(item.rawValue, systemImage: item.icon)
+            }
+            .navigationSplitViewColumnWidth(min: 160, ideal: 180)
+        } detail: {
+            detail
+                .navigationTitle(pane.rawValue)
+                .toolbar { toolbar }
+        }
+        .frame(minWidth: 760, minHeight: 520)
+    }
 
-                        HStack(spacing: 16) {
-                            Toggle("Auto-start on launch", isOn: $manager.autoStartOnLaunch)
-                            Toggle("Stop servers on quit", isOn: $manager.stopOnQuit)
-                        }
-                        .padding(.leading, 118)
-
-                        HStack {
-                            Toggle("Allow LAN connections (bind 0.0.0.0)", isOn: $manager.allowLAN)
-                            if manager.allowLAN, let ip = manager.localIPAddress() {
-                                Text("LAN IP: \(ip)")
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.leading, 118)
-                    }
-                    .padding(8)
-                }
-
-                GroupBox("Runtime & Backend") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Python:")
-                                .frame(width: 110, alignment: .trailing)
-                            TextField("~/local-ai/.venv/bin/python", text: $manager.pythonPath)
-                                .textFieldStyle(.roundedBorder)
-                            Button("Browse...") { manager.pickFile(title: "Select Python Executable") { manager.pythonPath = $0 } }
-                        }
-                        HStack {
-                            Text("Server Module:")
-                                .frame(width: 110, alignment: .trailing)
-                            Picker("", selection: $manager.serverModule) {
-                                Text("mlx_vlm.server (LM + Embedder + APC)").tag("mlx_vlm.server")
-                                Text("mlx_lm.server (Text LLM only)").tag("mlx_lm.server")
-                            }
-                            .labelsHidden()
-                        }
-                        HStack {
-                            Text("Logs Folder:")
-                                .frame(width: 110, alignment: .trailing)
-                            TextField("~/local-ai/logs", text: $manager.logsDir)
-                                .textFieldStyle(.roundedBorder)
-                            Button("Browse...") { manager.pickFolder(title: "Select Logs Folder") { manager.logsDir = $0 } }
-                        }
-                    }
-                    .padding(8)
-                }
-
-                GroupBox("Main Model (Local Path or HF Repo ID)") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Main Model:")
-                                .frame(width: 110, alignment: .trailing)
-                            TextField("~/local-ai/models/main-lm", text: $manager.mainModel)
-                                .textFieldStyle(.roundedBorder)
-                            Button("Browse...") { manager.pickFolder(title: "Select Main Model Folder") { manager.mainModel = $0 } }
-                        }
-                        HStack {
-                            Text("Port:")
-                                .frame(width: 110, alignment: .trailing)
-                            TextField("8080", text: $manager.mainPort).textFieldStyle(.roundedBorder).frame(width: 80)
-                            if manager.serverModule == "mlx_vlm.server" {
-                                Text("KV Size:")
-                                TextField("24576", text: $manager.mainKVSize).textFieldStyle(.roundedBorder).frame(width: 70)
-                                Text("KV Bits:")
-                                TextField("4", text: $manager.kvBits).textFieldStyle(.roundedBorder).frame(width: 45)
-                                Text("Think:")
-                                TextField("1024", text: $manager.thinkingBudget).textFieldStyle(.roundedBorder).frame(width: 60)
-                            }
-                        }
-                        HStack {
-                            Text("Extra Flags:")
-                                .frame(width: 110, alignment: .trailing)
-                            TextField("Optional (e.g. --draft-model ...)", text: $manager.mainExtraFlags).textFieldStyle(.roundedBorder)
-                        }
-                        if manager.serverModule == "mlx_vlm.server" {
-                            Toggle("Enable APC (Prefix Cache, 64 blocks)", isOn: $manager.apcEnabled).padding(.leading, 118)
-                        }
-                    }
-                    .padding(8)
-                }
-
-                GroupBox("Decision / Router Model") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle("Enable Decision / Router Server", isOn: $manager.routerEnabled)
-                        if manager.routerEnabled {
-                            HStack {
-                                Text("Router Model:")
-                                    .frame(width: 110, alignment: .trailing)
-                                TextField("~/local-ai/models/router", text: $manager.routerModel).textFieldStyle(.roundedBorder)
-                                Button("Browse...") { manager.pickFolder(title: "Select Router Model Folder") { manager.routerModel = $0 } }
-                            }
-                            HStack {
-                                Text("Port:")
-                                    .frame(width: 110, alignment: .trailing)
-                                TextField("8081", text: $manager.routerPort).textFieldStyle(.roundedBorder).frame(width: 80)
-                                if manager.serverModule == "mlx_vlm.server" {
-                                    Text("KV Size:")
-                                    TextField("8192", text: $manager.routerKVSize).textFieldStyle(.roundedBorder).frame(width: 70)
-                                }
-                            }
-                            HStack {
-                                Text("Extra Flags:")
-                                    .frame(width: 110, alignment: .trailing)
-                                TextField("Optional CLI flags", text: $manager.routerExtraFlags).textFieldStyle(.roundedBorder)
-                            }
-                        }
-                    }
-                    .padding(8)
-                }
-
-                GroupBox("Embedding Model") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle("Enable Embedder Server", isOn: $manager.embedEnabled)
-                        if manager.embedEnabled {
-                            HStack {
-                                Text("Embedder Model:")
-                                    .frame(width: 110, alignment: .trailing)
-                                TextField("~/local-ai/models/embedder", text: $manager.embedModel).textFieldStyle(.roundedBorder)
-                                Button("Browse...") { manager.pickFolder(title: "Select Embedder Model Folder") { manager.embedModel = $0 } }
-                            }
-                            HStack {
-                                Text("Port:")
-                                    .frame(width: 110, alignment: .trailing)
-                                TextField("8082", text: $manager.embedPort).textFieldStyle(.roundedBorder).frame(width: 80)
-                            }
-                            HStack {
-                                Text("Extra Flags:")
-                                    .frame(width: 110, alignment: .trailing)
-                                TextField("Optional CLI flags", text: $manager.embedExtraFlags).textFieldStyle(.roundedBorder)
-                            }
-                        }
-                    }
-                    .padding(8)
-                }
-
-                GroupBox("Live Logs") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Picker("Log", selection: $manager.selectedLogTab) {
-                                Text("server.log").tag("server")
-                                Text("router.log").tag("router")
-                                Text("embedder.log").tag("embedder")
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 270)
-                            .onChange(of: manager.selectedLogTab) { _ in manager.refreshLogTail() }
-                            Spacer()
-                            Button("Refresh") { manager.refreshLogTail() }
-                            Button("Clear") { manager.clearCurrentLog() }
-                            Button("Open in Finder") { manager.openLogsInFinder() }
-                        }
-                        .controlSize(.small)
-                        ScrollView {
-                            Text(manager.logTailText)
-                                .font(.system(.caption, design: .monospaced))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .textSelection(.enabled)
-                        }
-                        .frame(height: 160)
-                        .padding(6)
-                        .background(Color.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-                    }
-                    .padding(8)
+    @ViewBuilder private var detail: some View {
+        if pane == .logs {
+            LogsView(manager: manager)
+        } else {
+            Form {
+                switch pane {
+                case .general: general
+                case .runtime: runtime
+                case .main: mainModel
+                case .router: router
+                case .embedder: embedder
+                case .logs: EmptyView()
                 }
             }
-            .padding(16)
+            .formStyle(.grouped)
+            .scrollEdgeEffectStyle(.soft, for: .top)
         }
-        .frame(minWidth: 620, minHeight: 620)
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem {
+            HStack(spacing: 6) {
+                statusDot("Main Model", manager.mainStatus)
+                if manager.routerEnabled { statusDot("Router", manager.routerStatus) }
+                if manager.embedEnabled { statusDot("Embedder", manager.embedderStatus) }
+                Text(manager.memorySummary)
+                    .font(.caption.monospacedDigit())
+                    .contentTransition(.numericText())
+                    .animation(.default, value: manager.memorySummary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .glassEffect(.regular.tint(readoutTint), in: .capsule)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(readoutLabel)
+        }
+        .sharedBackgroundVisibility(.hidden)
+
+        ToolbarSpacer(.fixed)
+
+        ToolbarItemGroup {
+            Button("Start All", systemImage: "play.fill") { manager.startStack() }
+                .help("Start all enabled servers")
+            Button("Stop All", systemImage: "stop.fill") { manager.stopStack() }
+                .help("Stop all servers")
+        }
+
+        ToolbarSpacer(.fixed)
+
+        ToolbarItem {
+            Button("Refresh", systemImage: "arrow.clockwise") { manager.refreshStatus() }
+                .help("Refresh server status")
+        }
+    }
+
+    private func statusDot(_ name: String, _ status: ServerStatus) -> some View {
+        StatusDot(status: status)
+            .help("\(name): \(status.rawValue)")
+    }
+
+    private var readoutTint: Color? {
+        let strength = reduceTransparency ? 0.55 : 0.3
+        return manager.overallStatus == .offline ? nil : manager.overallStatus.color.opacity(strength)
+    }
+
+    /// Color is never the only signal.
+    private var readoutLabel: String {
+        var parts = ["Main Model \(manager.mainStatus.rawValue)"]
+        if manager.routerEnabled { parts.append("Router \(manager.routerStatus.rawValue)") }
+        if manager.embedEnabled { parts.append("Embedder \(manager.embedderStatus.rawValue)") }
+        return (parts + [manager.memorySummary]).joined(separator: ", ")
+    }
+
+    // MARK: Panes
+
+    @ViewBuilder private var general: some View {
+        Section("Profiles") {
+            LabeledContent("Preset") {
+                PresetPicker(manager: manager).frame(width: 280)
+            }
+            LabeledContent("Custom profile") {
+                Button("Save Current") { manager.saveCustomProfile() }
+                Button("Load") { manager.loadCustomProfile() }
+                    .disabled(!manager.hasCustomProfile)
+            }
+            if !manager.statusMessage.isEmpty {
+                Text(manager.statusMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        Section("Lifecycle") {
+            Toggle("Auto-start on launch", isOn: $manager.autoStartOnLaunch)
+            Toggle("Stop servers on quit", isOn: $manager.stopOnQuit)
+        }
+        Section("Network") {
+            Toggle("Allow LAN connections (bind 0.0.0.0)", isOn: $manager.allowLAN)
+            if manager.allowLAN, let ip = manager.localIPAddress() {
+                LabeledContent("LAN IP") {
+                    Text(ip).monospaced().textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var runtime: some View {
+        Section("Runtime & Backend") {
+            pathRow("Python", text: $manager.pythonPath, prompt: "~/local-ai/.venv/bin/python") {
+                manager.pickFile(title: "Select Python Executable") { manager.pythonPath = $0 }
+            }
+            Picker("Server module", selection: $manager.serverModule) {
+                Text("mlx_vlm.server (LM + Embedder + APC)").tag("mlx_vlm.server")
+                Text("mlx_lm.server (Text LLM only)").tag("mlx_lm.server")
+            }
+            pathRow("Logs folder", text: $manager.logsDir, prompt: "~/local-ai/logs") {
+                manager.pickFolder(title: "Select Logs Folder") { manager.logsDir = $0 }
+            }
+        }
+    }
+
+    @ViewBuilder private var mainModel: some View {
+        Section("Model") {
+            pathRow("Path or HF repo ID", text: $manager.mainModel, prompt: "~/local-ai/models/main-lm") {
+                manager.pickFolder(title: "Select Main Model Folder") { manager.mainModel = $0 }
+            }
+            field("Port", text: $manager.mainPort, prompt: "8080")
+        }
+        if manager.serverModule == "mlx_vlm.server" {
+            Section("Generation") {
+                field("KV size", text: $manager.mainKVSize, prompt: "24576")
+                field("KV bits", text: $manager.kvBits, prompt: "4")
+                field("Thinking budget", text: $manager.thinkingBudget, prompt: "1024")
+                Toggle("Enable APC (prefix cache, 64 blocks)", isOn: $manager.apcEnabled)
+            }
+        }
+        Section("Advanced") {
+            field("Extra flags", text: $manager.mainExtraFlags, prompt: "e.g. --draft-model …")
+        }
+    }
+
+    @ViewBuilder private var router: some View {
+        Section {
+            Toggle("Enable decision / router server", isOn: $manager.routerEnabled)
+        }
+        if manager.routerEnabled {
+            Section("Model") {
+                pathRow("Path or HF repo ID", text: $manager.routerModel, prompt: "~/local-ai/models/router") {
+                    manager.pickFolder(title: "Select Router Model Folder") { manager.routerModel = $0 }
+                }
+                field("Port", text: $manager.routerPort, prompt: "8081")
+                if manager.serverModule == "mlx_vlm.server" {
+                    field("KV size", text: $manager.routerKVSize, prompt: "8192")
+                }
+                field("Extra flags", text: $manager.routerExtraFlags, prompt: "Optional CLI flags")
+            }
+        }
+    }
+
+    @ViewBuilder private var embedder: some View {
+        Section {
+            Toggle("Enable embedder server", isOn: $manager.embedEnabled)
+        }
+        if manager.embedEnabled {
+            Section("Model") {
+                pathRow("Path or HF repo ID", text: $manager.embedModel, prompt: "~/local-ai/models/embedder") {
+                    manager.pickFolder(title: "Select Embedder Model Folder") { manager.embedModel = $0 }
+                }
+                field("Port", text: $manager.embedPort, prompt: "8082")
+                field("Extra flags", text: $manager.embedExtraFlags, prompt: "Optional CLI flags")
+            }
+        }
+    }
+
+    private func field(_ title: String, text: Binding<String>, prompt: String) -> some View {
+        LabeledContent(title) {
+            TextField(title, text: text, prompt: Text(prompt))
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func pathRow(_ title: String, text: Binding<String>, prompt: String, browse: @escaping () -> Void) -> some View {
+        LabeledContent(title) {
+            TextField(title, text: text, prompt: Text(prompt))
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+            Button("Browse…", action: browse)
+        }
+    }
+}
+
+// MARK: - Logs
+
+enum LogSeverity: String, CaseIterable {
+    case error = "Error", warn = "Warn", info = "Info"
+
+    var color: Color {
+        switch self {
+        case .error: .red
+        case .warn: .orange
+        case .info: .blue
+        }
+    }
+}
+
+struct LogLine: Identifiable, Equatable {
+    let id: Int  // byte offset in the file, stable while the log only grows
+    let text: String
+    let severity: LogSeverity
+
+    /// Lines without a level marker (traceback frames, wrapped output) keep the previous line's severity.
+    static func parse(_ content: String, startingAt offset: Int) -> [LogLine] {
+        var offset = offset
+        var severity = LogSeverity.info
+        var lines: [LogLine] = []
+        for raw in content.split(separator: "\n", omittingEmptySubsequences: false) {
+            let text = String(raw)
+            if ["ERROR", "CRITICAL"].contains(where: { text.contains(" - \($0) - ") || text.hasPrefix("\($0):") })
+                || text.hasPrefix("Traceback") {
+                severity = .error
+            } else if text.contains(" - WARNING - ") || text.hasPrefix("WARNING:") || text.contains("Warning: ") {
+                severity = .warn
+            } else if ["INFO", "DEBUG"].contains(where: { text.contains(" - \($0) - ") || text.hasPrefix("\($0):") }) {
+                severity = .info
+            }
+            if !text.isEmpty { lines.append(LogLine(id: offset, text: text, severity: severity)) }
+            offset += raw.utf8.count + 1
+        }
+        return lines
+    }
+
+    /// Muted timestamp, then the message tinted by severity (info lines only tint the level word).
+    var styled: AttributedString {
+        var stamp = AttributedString()
+        var rest = text[...]
+        if text.first?.isNumber == true, let dash = text.range(of: " - ") {
+            stamp = AttributedString(text[..<dash.upperBound])
+            stamp.foregroundColor = .secondary
+            rest = text[dash.upperBound...]
+        }
+        var message = AttributedString(rest)
+        if severity != .info {
+            message.foregroundColor = severity.color
+        } else if let level = message.range(of: "INFO") {
+            message[level].foregroundColor = .blue.opacity(0.8)
+        }
+        return stamp + message
+    }
+
+    #if DEBUG
+    static let selfCheck: Void = {
+        let lines = parse("INFO: up\nTraceback (most recent call last):\n  File x\n2026 - WARNING - error=1\n", startingAt: 0)
+        assert(lines.map(\.severity) == [.info, .error, .error, .warn])
+        assert(lines[1].id == 9)
+        assert(String(lines[3].styled.characters) == lines[3].text)  // styling never alters the text
+    }()
+    #endif
+
+    static let tailBytes = 524_288
+
+    /// Reads at most the last `tailBytes`, off the main actor.
+    static func tail(of path: String) async -> [LogLine]? {
+        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        let start = size > UInt64(tailBytes) ? size - UInt64(tailBytes) : 0
+        try? handle.seek(toOffset: start)
+        var data = (try? handle.readToEnd()) ?? Data()
+        var offset = Int(start)
+        // Drop the partial first line so the cut never lands mid-character.
+        if start > 0, let newline = data.firstIndex(of: 0x0A) {
+            offset += data.distance(from: data.startIndex, to: newline) + 1
+            data = data[data.index(after: newline)...]
+        }
+        return parse(String(decoding: data, as: UTF8.self), startingAt: offset)
+    }
+}
+
+private struct ScrollState: Equatable {
+    let offset, contentHeight, viewHeight, topInset, bottomInset, distanceFromBottom: CGFloat
+}
+
+/// Remembers recent wheel, trackpad and key events, so layout corrections never count as scrolling.
+private final class ScrollInput {
+    private var last = Date.distantPast
+    private var monitor: Any?
+
+    /// A held button covers scroller drags, which run their own event loop.
+    /// Button state is system-wide, so it only counts while this app is active.
+    var isActive: Bool {
+        (NSApp.isActive && NSEvent.pressedMouseButtons != 0) || Date.now.timeIntervalSince(last) < 0.5
+    }
+
+    func start() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .keyDown]) { [weak self] event in
+            self?.last = .now
+            return event
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+}
+
+private struct LogsView: View {
+    @ObservedObject var manager: ServerManager
+    @State private var lines: [LogLine] = []
+    @State private var missing = false
+    @State private var search = ""
+    @State private var shown = Set(LogSeverity.allCases)
+    @State private var liveTail = true
+    @State private var hideHealth = false
+    @State private var input = ScrollInput()
+
+    private var path: String { manager.expand(manager.logsDir) + "/\(manager.selectedLogTab).log" }
+
+    private var filtered: [LogLine] {
+        lines.filter {
+            shown.contains($0.severity) && !(hideHealth && $0.text.contains("GET /health"))
+                && (search.isEmpty || $0.text.localizedCaseInsensitiveContains(search))
+        }
+    }
+
+    private var isFiltering: Bool {
+        shown.count < LogSeverity.allCases.count || hideHealth || !search.isEmpty
+    }
+
+    private var filterSummary: String {
+        var parts: [String] = []
+        if shown.count < LogSeverity.allCases.count {
+            let levels = LogSeverity.allCases.filter(shown.contains).map(\.rawValue)
+            parts.append(levels.isEmpty ? "no levels" : levels.joined(separator: ", "))
+        }
+        if hideHealth { parts.append("no /health") }
+        if !search.isEmpty { parts.append("“\(search)”") }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        let visible = filtered
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    ForEach(visible) { line in
+                        Text(line.styled)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 12))
+            }
+            // Pause on a move up that the user made: new lines, filtering and resizing change a height,
+            // and layout settling after them has no input behind it.
+            .onScrollGeometryChange(for: ScrollState.self) { g in
+                ScrollState(offset: g.contentOffset.y, contentHeight: g.contentSize.height,
+                            viewHeight: g.containerSize.height, topInset: g.contentInsets.top,
+                            bottomInset: g.contentInsets.bottom,
+                            distanceFromBottom: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY)
+            } action: { old, new in
+                if liveTail, input.isActive, new.contentHeight == old.contentHeight, new.viewHeight == old.viewHeight,
+                   new.topInset == old.topInset, new.bottomInset == old.bottomInset,
+                   new.offset < old.offset, new.distanceFromBottom > 40 {
+                    liveTail = false
+                } else if !input.isActive, new.distanceFromBottom > 40 {
+                    // A long jump lands on estimated row heights; correct it once they are real.
+                    follow(proxy)
+                }
+            }
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .safeAreaBar(edge: .top) { filterBar(visible) }
+            .safeAreaBar(edge: .bottom) {
+                if !liveTail || isFiltering { statusBar(visible.count) }
+            }
+            .overlay {
+                if visible.isEmpty {
+                    Text(missing ? "No log file at \(path)" : lines.isEmpty ? "Log is empty" : "No matching lines")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .onChange(of: visible.last?.id) { follow(proxy) }
+            .onChange(of: liveTail) { follow(proxy) }
+            // The bottom bar takes room from the tail, so scroll again once it is laid out.
+            .onChange(of: isFiltering) { Task { follow(proxy) } }
+        }
+        .onAppear { input.start() }
+        .onDisappear { input.stop() }
+        .searchable(text: $search, prompt: "Filter log")
+        // Line ids are byte offsets, so one past the cap means the head was cut off.
+        .navigationSubtitle((lines.last?.id ?? 0) >= LogLine.tailBytes ? "Last 512 KB" : "")
+        .task(id: path) {
+            #if DEBUG
+            _ = LogLine.selfCheck
+            #endif
+            lines = []
+            liveTail = true  // a paused offset means nothing in a different log
+            while !Task.isCancelled {
+                let latest = await LogLine.tail(of: path)
+                if Task.isCancelled { break }
+                missing = latest == nil
+                // Frozen while paused, so the tail cap can't shift the text being read.
+                if liveTail || lines.isEmpty, lines != latest ?? [] { lines = latest ?? [] }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func follow(_ proxy: ScrollViewProxy) {
+        if liveTail, let id = filtered.last?.id { proxy.scrollTo(id, anchor: .bottom) }
+    }
+
+    private func filterBar(_ visible: [LogLine]) -> some View {
+        HStack(spacing: 8) {
+            Picker("Log", selection: $manager.selectedLogTab) {
+                Text("Server").tag("server")
+                Text("Router").tag("router")
+                Text("Embedder").tag("embedder")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+
+            Divider()
+                .frame(height: 16)
+                .padding(.horizontal, 3)
+
+            ForEach(LogSeverity.allCases, id: \.self) { severity in
+                Toggle(severity.rawValue, isOn: Binding(
+                    get: { shown.contains(severity) },
+                    set: { if $0 { shown.insert(severity) } else { shown.remove(severity) } }
+                ))
+                .toggleStyle(.button)
+                .tint(severity.color)
+            .fixedSize()
+            }
+
+            Toggle("Hide /health", systemImage: "heart.slash", isOn: $hideHealth)
+                .toggleStyle(.button)
+                .help("Hide GET /health lines")
+
+            Spacer()
+
+            Toggle("Live Tail", systemImage: "arrow.down.to.line", isOn: $liveTail)
+                .toggleStyle(.button)
+                .tint(liveTail ? Color.accentColor : nil)
+                .foregroundStyle(liveTail ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .help("Scroll up to pause; turn on to jump to the newest line")
+            CopyButton(title: "Copy All", text: { visible.map(\.text).joined(separator: "\n") })
+            .help("Copy the lines shown")
+            .disabled(visible.isEmpty)
+            Menu("More", systemImage: "ellipsis") {
+                Button("Clear Log") {
+                    manager.clearCurrentLog()
+                    lines = []
+                }
+                Button("Open Logs in Finder") { manager.openLogsInFinder() }
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+        }
+        .labelStyle(.iconOnly)
+        .controlSize(.small)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+
+    private func statusBar(_ count: Int) -> some View {
+        HStack(spacing: 10) {
+            Text("\(count) of \(lines.count) lines")
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(.default, value: count)
+            if isFiltering {
+                Text(filterSummary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            if !liveTail {
+                Button("Resume Live Tail") { liveTail = true }
+                    .fontWeight(.semibold)
+            }
+            if isFiltering {
+                Button("Clear Filters") {
+                    shown = Set(LogSeverity.allCases)
+                    hideHealth = false
+                    search = ""
+                }
+            }
+        }
+        .font(.caption)
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
     }
 }
