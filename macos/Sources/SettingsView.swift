@@ -8,18 +8,20 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 GroupBox("Profiles, Network & Lifecycle") {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Text("Presets:")
-                                .frame(width: 110, alignment: .trailing)
-                            Button("Full 3-Port") { manager.applyPreset("full") }
-                            Button("Light Mode") { manager.applyPreset("light") }
-                            Button("Main 32K") { manager.applyPreset("max") }
-                            Spacer()
-                            Button("Save Custom") { manager.saveCustomProfile() }
-                            Button("Load Custom") { manager.loadCustomProfile() }
-                                .disabled(!manager.hasCustomProfile)
+                        GlassEffectContainer(spacing: 4) {
+                            HStack(spacing: 8) {
+                                Text("Presets:")
+                                    .frame(width: 110, alignment: .trailing)
+                                Button("Full 3-Port") { manager.applyPreset("full") }
+                                Button("Light Mode") { manager.applyPreset("light") }
+                                Button("Main 32K") { manager.applyPreset("max") }
+                                Spacer()
+                                Button("Save Custom") { manager.saveCustomProfile() }
+                                Button("Load Custom") { manager.loadCustomProfile() }
+                                    .disabled(!manager.hasCustomProfile)
+                            }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.glass)
                         .controlSize(.small)
 
                         HStack(spacing: 16) {
@@ -168,11 +170,16 @@ struct SettingsView: View {
                             }
                             .pickerStyle(.segmented)
                             .frame(width: 270)
-                            .onChange(of: manager.selectedLogTab) { _ in manager.refreshLogTail() }
+                            .onChange(of: manager.selectedLogTab) { manager.refreshLogTail() }
                             Spacer()
-                            Button("Refresh") { manager.refreshLogTail() }
-                            Button("Clear") { manager.clearCurrentLog() }
-                            Button("Open in Finder") { manager.openLogsInFinder() }
+                            GlassEffectContainer(spacing: 4) {
+                                HStack(spacing: 8) {
+                                    Button("Refresh") { manager.refreshLogTail() }
+                                    Button("Clear") { manager.clearCurrentLog() }
+                                    Button("Open in Finder") { manager.openLogsInFinder() }
+                                }
+                            }
+                            .buttonStyle(.glass)
                         }
                         .controlSize(.small)
                         ScrollView {

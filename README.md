@@ -12,7 +12,7 @@ A lightweight, zero-Docker local AI toolkit and MCP server (`local-ai-tools`) fo
 - **Menu Bar App (`macos/`):** A macOS front end for the stack; build it with `bash macos/build_app.sh`.
 
 ## Download the Menu Bar App
-Get `LocalAI-macOS.dmg` from the [latest release](https://github.com/jgoonpkg/Local-ai-tools/releases/latest) and drag **LocalAI** into Applications (Apple Silicon, macOS 13+).
+Get `LocalAI-macOS.dmg` from the [latest release](https://github.com/jgoonpkg/Local-ai-tools/releases/latest) and drag **LocalAI** into Applications (Apple Silicon, macOS 26+).
 
 The app only controls the servers; it does not include them. Clone this repository to `~/local-ai`, follow the Quick Start below and put your models in `~/local-ai/models/` (or change the paths in the app's settings).
 
