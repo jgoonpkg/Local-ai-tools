@@ -248,6 +248,21 @@ def start_spec(spec: ProcessSpec, logs_dir: Path) -> str:
     return f"{spec.name}: started PID {proc.pid} on :{spec.port}"
 
 
+def started_after(pid: int, when: float) -> bool:
+    """True if pid belongs to a process younger than `when`, so the number was reused."""
+    try:
+        out = subprocess.run(["ps", "-o", "etime=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    except FileNotFoundError:
+        return False  # shortcut: no `ps` (Windows) means no reuse check; add one if Windows gets used.
+    if not out:
+        return False
+    days, _, clock = out.rpartition("-")
+    seconds = int(days or 0) * 86400
+    for i, part in enumerate(reversed(clock.split(":"))):
+        seconds += int(part) * 60**i
+    return time.time() - seconds > when + 5  # slack for whole-second rounding
+
+
 def stop_name(name: str, logs_dir: Path) -> str:
     pid_path = logs_dir / f"{name}.pid"
     if not pid_path.exists():
@@ -257,6 +272,9 @@ def stop_name(name: str, logs_dir: Path) -> str:
     except ValueError:
         pid_path.unlink(missing_ok=True)
         return f"{name}: invalid PID file removed"
+    if pid <= 0 or started_after(pid, pid_path.stat().st_mtime):
+        pid_path.unlink(missing_ok=True)
+        return f"{name}: stale PID file removed (PID {pid} is not this server)"
     try:
         os.kill(pid, signal.SIGTERM)
         for _ in range(30):
