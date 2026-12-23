@@ -60,9 +60,9 @@ def _db():
             conn.close()
 
 
-def _embed(text: str) -> bytes:
+def _embed(text: str, query: bool = False) -> bytes:
     try:
-        return memory_cli.embed(text)
+        return memory_cli.embed(text, query)
     except memory_cli.EmbedderError as exc:
         raise ToolError(str(exc)) from exc
 
@@ -138,7 +138,7 @@ def search_memory(query: str, k: int = 5, category: str | None = None, source: s
         raise ToolError("query is empty")
     _check_range("k", k, 1, 50)
     with _db() as conn:
-        rows = memory_cli.nearest(conn, _embed(query), k, *memory_cli.scope(category, source, True), query=query)
+        rows = memory_cli.nearest(conn, _embed(query, query=True), k, *memory_cli.scope(category, source, True), query=query)
     return _compact([{**_record(r), "distance": round(r[4], 3)} for r in rows])
 
 
@@ -272,7 +272,7 @@ def ask(question: str, k: int = 5, max_tokens: int = 512, category: str | None =
     with _db() as conn:
         if not conn.execute(f"SELECT COUNT(*) FROM documents d {where}", params).fetchone()[0]:
             raise ToolError("no saved memories in scope; save_memory first or pass category=\"all\"")
-        rows = memory_cli.nearest(conn, _embed(question), k, where, params, question)
+        rows = memory_cli.nearest(conn, _embed(question, query=True), k, where, params, question)
 
     model_id, port = _main_model_and_port()
     context = "\n\n".join(f"[#{r[0]}] ({r[1]}) {r[3]}" for r in rows)
