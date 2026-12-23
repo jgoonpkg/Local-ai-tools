@@ -1,14 +1,26 @@
+import json
 import sqlite3
 import struct
 import sqlite_vec
 from pathlib import Path
+
+import memory_cli
 
 DB_PATH = Path.home() / "local-ai" / "vectordb" / "memory.db"
 
 def serialize_f32(vector: list[float]) -> bytes:
     return struct.pack(f"{len(vector)}f", *vector)
 
+def embedding_dim() -> int:
+    """Vector size of the configured embedder; 384 (bge-small) if its config can't be read."""
+    try:
+        return int(json.loads((Path(memory_cli.EMBED_MODEL) / "config.json").read_text())["hidden_size"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 384
+
+
 def main():
+    dim = embedding_dim()
     conn = sqlite3.connect(DB_PATH)
     conn.enable_load_extension(True)
     sqlite_vec.load(conn)
@@ -23,14 +35,14 @@ def main():
         )
     """)
 
-    conn.execute("""
+    conn.execute(f"""
         CREATE VIRTUAL TABLE IF NOT EXISTS vec_items USING vec0(
-            embedding float[384]
+            embedding float[{dim}]
         )
     """)
 
     # Test insert & vector search with a temporary dummy row, then roll back
-    dummy_vec = [0.01] * 384
+    dummy_vec = [0.01] * dim
     cur = conn.execute(
         "INSERT INTO documents (source, category, content) VALUES (?, ?, ?)",
         ("test.txt", "general", "Sample verification text")

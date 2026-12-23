@@ -27,6 +27,7 @@ public struct StackProfile: Codable {
     public var embedPort: String
     public var embedExtraFlags: String
     public var allowLAN: Bool
+    public var extras: [ExtraModel]?  // absent in profiles saved before extra models
 }
 
 public final class ServerManager: ObservableObject {
@@ -96,6 +97,16 @@ public final class ServerManager: ObservableObject {
         didSet { UserDefaults.standard.set(embedExtraFlags, forKey: "lai_embed_flags") }
     }
 
+    // Extra labelled models and saved presets
+    @Published public var extras: [ExtraModel] = ServerManager.loadStored("lai_extras") ?? [] {
+        didSet { ServerManager.store(extras, "lai_extras"); syncStackConfig() }
+    }
+    @Published public var presets: [Preset] = ServerManager.initialPresets() {
+        didSet { ServerManager.store(presets, "lai_presets") }
+    }
+    @Published public var extraStatus: [UUID: ServerStatus] = [:]
+    var startedExtras: Set<UUID> = []
+
     // Lifecycle & Network
     @Published public var allowLAN: Bool = UserDefaults.standard.bool(forKey: "lai_allow_lan") {
         didSet { UserDefaults.standard.set(allowLAN, forKey: "lai_allow_lan"); syncStackConfig() }
@@ -122,7 +133,6 @@ public final class ServerManager: ObservableObject {
     private var pollTimer: Timer?
 
     public var bindHost: String { allowLAN ? "0.0.0.0" : "127.0.0.1" }
-    public var hasCustomProfile: Bool { UserDefaults.standard.data(forKey: "lai_custom_profile") != nil }
 
     private var stackConfigURL: URL {
         if let custom = ProcessInfo.processInfo.environment["LOCAL_AI_CONFIG"], !custom.isEmpty {
@@ -172,6 +182,13 @@ public final class ServerManager: ObservableObject {
             if let port = router["port"] as? Int { routerPort = String(port) }
             if let model = router["model"] as? String, !model.isEmpty { routerModel = model }
         }
+        if extras.isEmpty, let saved = json["extra"] as? [[String: Any]] {
+            extras = saved.compactMap {
+                guard let label = $0["label"] as? String, let model = $0["model"] as? String,
+                      let port = $0["port"] as? Int else { return nil }
+                return ExtraModel(label: label, model: model, port: String(port))
+            }
+        }
         if let emb = json["embedder"] as? [String: Any] {
             if let on = emb["enabled"] as? Bool { embedEnabled = on }
             if let port = emb["port"] as? Int { embedPort = String(port) }
@@ -214,6 +231,9 @@ public final class ServerManager: ObservableObject {
         embDict["port"] = Int(embedPort.trimmingCharacters(in: .whitespaces)) ?? 8082
         embDict["model"] = expand(embedModel)
         json["embedder"] = embDict
+        json["extra"] = extras.map {
+            ["label": $0.label, "model": expand($0.model), "port": Int($0.port) ?? 0] as [String: Any]
+        }
 
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -300,11 +320,18 @@ public final class ServerManager: ObservableObject {
     public func refreshStatus() {
         let mPort = mainPort, rPort = routerPort, rOn = routerEnabled, ePort = embedPort, eOn = embedEnabled
         let mem = readMemorySummary()
+        let extraList = extras
         Task {
             let mUp = await checkHealth(port: mPort)
             let rUp = rOn ? await checkHealth(port: rPort) : false
             let eUp = eOn ? await checkHealth(port: ePort) : false
+            var up: [UUID: Bool] = [:]
+            for extra in extraList { up[extra.id] = await checkHealth(port: extra.port) }
+            let upExtras = up
             await MainActor.run {
+                self.extraStatus = Dictionary(uniqueKeysWithValues: extraList.map {
+                    ($0.id, upExtras[$0.id] == true ? .online : (self.isPidAlive($0.processName) ? .loading : .offline))
+                })
                 self.mainStatus = mUp ? .online : (self.isPidAlive("server") ? .loading : .offline)
                 self.routerStatus = !rOn ? .offline : (rUp ? .online : (self.isPidAlive("router") ? .loading : .offline))
                 self.embedderStatus = !eOn ? .offline : (eUp ? .online : (self.isPidAlive("embedder") ? .loading : .offline))
@@ -384,7 +411,11 @@ public final class ServerManager: ObservableObject {
         guard FileManager.default.isExecutableFile(atPath: py) else { statusMessage = "Python not found at \(py)"; return }
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
         guard routerEnabled && routerStatus == .offline else { return }
-        var args = ["-m", serverModule, "--host", bindHost, "--port", routerPort.trimmingCharacters(in: .whitespaces), "--model", expand(routerModel)]
+        // A reranker loaded with --model is loaded a second time by /v1/rerank.
+        let isReranker = serverModule == "mlx_vlm.server"
+            && (expand(routerModel) as NSString).lastPathComponent.lowercased().contains("reranker")
+        var args = ["-m", serverModule, "--host", bindHost, "--port", routerPort.trimmingCharacters(in: .whitespaces),
+                    isReranker ? "--reranker-model" : "--model", expand(routerModel)]
         if serverModule == "mlx_vlm.server" {
             if !routerKVSize.isEmpty { args += ["--max-kv-size", routerKVSize] }
             args += ["--max-num-seqs", "1"]
@@ -428,12 +459,14 @@ public final class ServerManager: ObservableObject {
         startMain()
         if routerEnabled { startRouter() }
         if embedEnabled { startEmbedder() }
+        extras.forEach { startExtra($0) }
         statusMessage = "Starting enabled servers..."
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.refreshStatus() }
     }
 
-    public func stopStack(onlyIfStartedByApp: Bool = false) {
-        let sync = onlyIfStartedByApp
+    public func stopStack(onlyIfStartedByApp: Bool = false, wait: Bool = false) {
+        let sync = onlyIfStartedByApp || wait
+        for extra in extras where !onlyIfStartedByApp || startedExtras.contains(extra.id) { stopExtra(extra, sync: sync) }
         if !onlyIfStartedByApp || didStartMain { stopServer(name: "server", sync: sync); didStartMain = false; mainStatus = .offline }
         if !onlyIfStartedByApp || didStartRouter { stopServer(name: "router", sync: sync); didStartRouter = false; routerStatus = .offline }
         if !onlyIfStartedByApp || didStartEmbedder { stopServer(name: "embedder", sync: sync); didStartEmbedder = false; embedderStatus = .offline }
@@ -471,37 +504,7 @@ public final class ServerManager: ObservableObject {
         }
     }
 
-    public func saveCustomProfile() {
-        let p = StackProfile(
-            mainModel: mainModel, mainPort: mainPort, mainKVSize: mainKVSize, kvBits: kvBits,
-            thinkingBudget: thinkingBudget, apcEnabled: apcEnabled, mainExtraFlags: mainExtraFlags,
-            routerEnabled: routerEnabled, routerModel: routerModel, routerPort: routerPort,
-            routerKVSize: routerKVSize, routerExtraFlags: routerExtraFlags,
-            embedEnabled: embedEnabled, embedModel: embedModel, embedPort: embedPort,
-            embedExtraFlags: embedExtraFlags, allowLAN: allowLAN
-        )
-        if let data = try? JSONEncoder().encode(p) {
-            UserDefaults.standard.set(data, forKey: "lai_custom_profile")
-            statusMessage = "Saved Custom Profile"
-        }
-    }
-
-    public func loadCustomProfile() {
-        guard let data = UserDefaults.standard.data(forKey: "lai_custom_profile"),
-              let p = try? JSONDecoder().decode(StackProfile.self, from: data) else {
-            statusMessage = "No saved custom profile yet"
-            return
-        }
-        mainModel = p.mainModel; mainPort = p.mainPort; mainKVSize = p.mainKVSize; kvBits = p.kvBits
-        thinkingBudget = p.thinkingBudget; apcEnabled = p.apcEnabled; mainExtraFlags = p.mainExtraFlags
-        routerEnabled = p.routerEnabled; routerModel = p.routerModel; routerPort = p.routerPort
-        routerKVSize = p.routerKVSize; routerExtraFlags = p.routerExtraFlags
-        embedEnabled = p.embedEnabled; embedModel = p.embedModel; embedPort = p.embedPort
-        embedExtraFlags = p.embedExtraFlags; allowLAN = p.allowLAN
-        statusMessage = "Loaded Custom Profile"
-    }
-
-    private func spawnServer(name: String, python: String, args: [String], env: [String: String]) -> Bool {
+    func spawnServer(name: String, python: String, args: [String], env: [String: String]) -> Bool {
         let logPath = logFile(name)
         rotateLogIfNeeded(logPath)
         FileManager.default.createFile(atPath: logPath, contents: nil)
@@ -538,7 +541,7 @@ public final class ServerManager: ObservableObject {
         }
     }
 
-    private func stopServer(name: String, sync: Bool = false) {
+    func stopServer(name: String, sync: Bool = false) {
         let pf = pidFile(name)
         guard let pid = readPid(pf), pid > 0, isOurProcess(pid, pidFile: pf) else {
             try? FileManager.default.removeItem(atPath: pf)
