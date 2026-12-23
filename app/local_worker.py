@@ -61,8 +61,8 @@ def overwrites(args: dict) -> bool:
 
 
 def build_config(model: str, allowed: dict[str, list[str]]):
-    from google.antigravity import LocalOpenAIAgentConfig, types
-    from google.antigravity.hooks import policy
+    from google.antigravity import LocalOpenAIAgentConfig, types  # pyright: ignore[reportMissingImports]
+    from google.antigravity.hooks import policy  # pyright: ignore[reportMissingImports]
 
     servers, policies = [], [policy.deny_all()]
     for name, tools in allowed.items():
@@ -88,7 +88,7 @@ def build_config(model: str, allowed: dict[str, list[str]]):
 
 
 async def run(task: str, model: str, allowed: dict[str, list[str]]) -> str:
-    from google.antigravity import Agent
+    from google.antigravity import Agent  # pyright: ignore[reportMissingImports]
 
     async with Agent(build_config(model, allowed)) as agent:
         response = await agent.chat(task)

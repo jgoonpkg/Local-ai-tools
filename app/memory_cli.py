@@ -1,4 +1,12 @@
-import os, re, sys, json, sqlite3, struct, http.client, urllib.error, urllib.request
+import http.client
+import json
+import os
+import re
+import sqlite3
+import struct
+import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 import sqlite_vec
 

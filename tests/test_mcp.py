@@ -3,7 +3,6 @@ import http.server
 import json
 import os
 import socket
-import sqlite3
 import struct
 import subprocess
 import sys
@@ -45,7 +44,7 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(reply).encode())
 
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
 
@@ -137,6 +136,7 @@ class MemoryTests(unittest.TestCase):
     def cli(self, *args, url=None):
         env = {**os.environ, "LOCAL_AI_DB": self.db,
                "EMBED_URL": url or f"http://127.0.0.1:{self.port}/v1/embeddings"}
+        assert memory_cli.__file__
         return subprocess.run([sys.executable, memory_cli.__file__, *args], env=env,
                               capture_output=True, text=True, timeout=30)
 
