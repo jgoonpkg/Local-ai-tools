@@ -1,6 +1,5 @@
 import http.client
 import json
-import subprocess
 import os
 import re
 import socket
@@ -229,7 +228,7 @@ def _stack_ports() -> dict[str, int]:
 def stack_status_resource() -> str:
     """Live local AI stack port and memory DB status."""
     ports = _stack_ports()
-    result = {
+    result: dict[str, object] = {
         role: {"port": ports[key], "open": _port_open(ports[key])}
         for role, key in (("main_lm", "main"), ("router", "router"), ("embedder", "embedder"))
     }

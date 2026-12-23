@@ -119,7 +119,7 @@ public final class ServerManager: ObservableObject {
     public var didStartMain: Bool = false
     public var didStartRouter: Bool = false
     public var didStartEmbedder: Bool = false
-    private var pollTimer: Timer? = nil
+    private var pollTimer: Timer?
 
     public var bindHost: String { allowLAN ? "0.0.0.0" : "127.0.0.1" }
     public var hasCustomProfile: Bool { UserDefaults.standard.data(forKey: "lai_custom_profile") != nil }
