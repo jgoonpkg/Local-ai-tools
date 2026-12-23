@@ -74,38 +74,79 @@ private struct SettingsCommand: View {
 /// Preset switcher shared by the menu bar and the General settings pane.
 struct PresetPicker: View {
     @ObservedObject var manager: ServerManager
-    // shortcut: highlights the last preset applied, not the live config; derive it if ServerManager ever exposes one.
+    // Only a tie-breaker when more than one preset matches the live state.
     @AppStorage("lai_ui_preset") private var selected = ""
     @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 2) {
-            segment("Full", id: "full") { manager.applyPreset("full") }
-            segment("Light", id: "light") { manager.applyPreset("light") }
-            segment("Max 32K", id: "max") { manager.applyPreset("max") }
+        let current = self.current
+        return HStack(spacing: 2) {
+            segment("Full", id: "full", current: current) { apply("full") }
+            segment("Light", id: "light", current: current) { apply("light") }
+            segment("Max 32K", id: "max", current: current) { apply("max") }
             if manager.hasCustomProfile {
-                segment("Custom", id: "custom") { manager.loadCustomProfile() }
+                segment("Custom", id: "custom", current: current) { manager.loadCustomProfile() }
             }
         }
         .padding(2)
         .background(.quaternary.opacity(0.5), in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Preset")
+        .animation(reduceMotion ? nil : .snappy, value: current)
     }
 
-    private func segment(_ title: String, id: String, apply: @escaping () -> Void) -> some View {
+    /// The preset the live config and server statuses correspond to, if any.
+    private var current: String? {
+        let matching = ["full", "light", "max", "custom"].filter(matches)
+        return matching.contains(selected) ? selected : matching.first
+    }
+
+    private func matches(_ id: String) -> Bool {
+        let m = manager
+        let main = m.mainStatus != .offline, router = m.routerStatus != .offline, embedder = m.embedderStatus != .offline
+        switch id {
+        case "full":
+            return m.routerEnabled && m.embedEnabled && m.mainKVSize == "24576" && main && router && embedder
+        case "light":
+            return m.routerEnabled && m.embedEnabled && !main && router && embedder
+        case "max":
+            return !m.routerEnabled && !m.embedEnabled && m.mainKVSize == "32768" && main
+        default:
+            guard let data = UserDefaults.standard.data(forKey: "lai_custom_profile"),
+                  let p = try? JSONDecoder().decode(StackProfile.self, from: data) else { return false }
+            return p.mainModel == m.mainModel && p.mainPort == m.mainPort && p.mainKVSize == m.mainKVSize
+                && p.kvBits == m.kvBits && p.thinkingBudget == m.thinkingBudget && p.apcEnabled == m.apcEnabled
+                && p.mainExtraFlags == m.mainExtraFlags && p.routerEnabled == m.routerEnabled
+                && p.routerModel == m.routerModel && p.routerPort == m.routerPort
+                && p.routerKVSize == m.routerKVSize && p.routerExtraFlags == m.routerExtraFlags
+                && p.embedEnabled == m.embedEnabled && p.embedModel == m.embedModel
+                && p.embedPort == m.embedPort && p.embedExtraFlags == m.embedExtraFlags && p.allowLAN == m.allowLAN
+        }
+    }
+
+    private func apply(_ id: String) {
+        // startMain() is a no-op on a running server, so a new KV size would silently not apply.
+        let wasRunning = manager.mainStatus != .offline
+        let oldKV = manager.mainKVSize
+        manager.applyPreset(id)
+        if id != "light", wasRunning, manager.mainKVSize != oldKV {
+            manager.statusMessage = "Stop and start Main Model to apply the new KV size"
+        }
+    }
+
+    private func segment(_ title: String, id: String, current: String?, action: @escaping () -> Void) -> some View {
         Button {
-            apply()
-            withAnimation(reduceMotion ? nil : .snappy) { selected = id }
+            selected = id
+            action()
         } label: {
             Text(title)
-                .font(.caption.weight(selected == id ? .semibold : .regular))
+                .font(.caption.weight(current == id ? .semibold : .regular))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
                 .contentShape(Capsule())
                 .background {
-                    if selected == id {
+                    if current == id {
                         Capsule()
                             .fill(.tint.opacity(0.25))
                             .matchedGeometryEffect(id: "selection", in: namespace)
@@ -113,7 +154,7 @@ struct PresetPicker: View {
                 }
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(selected == id ? .isSelected : [])
+        .accessibilityAddTraits(current == id ? .isSelected : [])
     }
 }
 

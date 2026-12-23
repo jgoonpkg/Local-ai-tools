@@ -261,12 +261,14 @@ struct LogLine: Identifiable, Equatable {
     }()
     #endif
 
-    /// Reads at most the last 512 KB, off the main actor.
+    static let tailBytes = 524_288
+
+    /// Reads at most the last `tailBytes`, off the main actor.
     static func tail(of path: String) async -> [LogLine]? {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0
-        let start = size > 524_288 ? size - 524_288 : 0
+        let start = size > UInt64(tailBytes) ? size - UInt64(tailBytes) : 0
         try? handle.seek(toOffset: start)
         var data = (try? handle.readToEnd()) ?? Data()
         var offset = Int(start)
@@ -277,6 +279,10 @@ struct LogLine: Identifiable, Equatable {
         }
         return parse(String(decoding: data, as: UTF8.self), startingAt: offset)
     }
+}
+
+private struct ScrollState: Equatable {
+    let offset, contentHeight, viewHeight, distanceFromBottom: CGFloat
 }
 
 private struct LogsView: View {
@@ -295,6 +301,15 @@ private struct LogsView: View {
         }
     }
 
+    private func subtitle(_ visible: Int) -> String {
+        var parts: [String] = []
+        if visible != lines.count { parts.append("\(visible) of \(lines.count) lines") }
+        // Line ids are byte offsets, so one past the cap means the head was cut off.
+        if (lines.last?.id ?? 0) >= LogLine.tailBytes { parts.append("Last 512 KB") }
+        if !liveTail { parts.append("Paused") }
+        return parts.joined(separator: " · ")
+    }
+
     var body: some View {
         let visible = filtered
         ScrollViewReader { proxy in
@@ -310,6 +325,18 @@ private struct LogsView: View {
                 }
                 .padding(12)
             }
+            // Offsets change for every input (wheel, trackpad, scroller, keys). Only a move up with
+            // unchanged heights is the user: new lines, filtering and resizing all change a height.
+            .onScrollGeometryChange(for: ScrollState.self) { g in
+                ScrollState(offset: g.contentOffset.y, contentHeight: g.contentSize.height,
+                            viewHeight: g.containerSize.height,
+                            distanceFromBottom: g.contentSize.height - g.visibleRect.maxY)
+            } action: { old, new in
+                if liveTail, new.contentHeight == old.contentHeight, new.viewHeight == old.viewHeight,
+                   new.offset < old.offset, new.distanceFromBottom > 40 {
+                    liveTail = false
+                }
+            }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .safeAreaBar(edge: .top) { filterBar(visible) }
             .overlay {
@@ -322,16 +349,19 @@ private struct LogsView: View {
             .onChange(of: liveTail) { follow(proxy) }
         }
         .searchable(text: $search, prompt: "Filter log")
+        .navigationSubtitle(subtitle(visible.count))
         .task(id: path) {
             #if DEBUG
             _ = LogLine.selfCheck
             #endif
             lines = []
+            liveTail = true  // a paused offset means nothing in a different log
             while !Task.isCancelled {
                 let latest = await LogLine.tail(of: path)
                 if Task.isCancelled { break }
                 missing = latest == nil
-                if lines != latest ?? [] { lines = latest ?? [] }
+                // Frozen while paused, so the tail cap can't shift the text being read.
+                if liveTail || lines.isEmpty, lines != latest ?? [] { lines = latest ?? [] }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -365,7 +395,7 @@ private struct LogsView: View {
 
             Toggle("Live Tail", systemImage: "arrow.down.to.line", isOn: $liveTail)
                 .toggleStyle(.button)
-                .help("Follow new lines that match the filters")
+                .help("Scroll up to pause; turn on to jump to the newest line")
             Button("Copy All", systemImage: "doc.on.doc") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(visible.map(\.text).joined(separator: "\n"), forType: .string)
@@ -373,7 +403,10 @@ private struct LogsView: View {
             .help("Copy the lines shown")
             .disabled(visible.isEmpty)
             Menu("More", systemImage: "ellipsis") {
-                Button("Clear Log") { manager.clearCurrentLog() }
+                Button("Clear Log") {
+                    manager.clearCurrentLog()
+                    lines = []
+                }
                 Button("Open Logs in Finder") { manager.openLogsInFinder() }
             }
             .menuIndicator(.hidden)
