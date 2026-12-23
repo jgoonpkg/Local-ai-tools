@@ -228,6 +228,24 @@ class PageTests(unittest.TestCase):
         self.assertEqual(got, text)
         self.assertEqual(extract.call_count, 1)
 
+    def test_web_fetch_refuses_local_addresses(self):
+        hits = []
+
+        class Local(FakeModel):
+            def do_GET(self):
+                hits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Local)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        for host in ("127.0.0.1", "localhost"):
+            with self.assertRaisesRegex(ToolError, "Could not fetch"):
+                server.fetch_clean_page(f"http://{host}:{srv.server_address[1]}/")
+        self.assertEqual(hits, [])
+
     def test_bad_web_and_pdf_input(self):
         with self.assertRaises(ToolError):
             server.fetch_clean_page("file:///etc/passwd")
