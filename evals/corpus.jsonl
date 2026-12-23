@@ -1,0 +1,24 @@
+{"key": "pref_bare_metal", "category": "pref", "source": "user", "content": "Prefer lightweight bare-metal binaries and daemons over Docker containers or heavy Electron desktop wrappers."}
+{"key": "pref_git_trailers", "category": "pref", "source": "user", "content": "Omit Co-Authored-By and all other automated attribution trailers from git commit messages."}
+{"key": "pref_git_staging", "category": "pref", "source": "user", "content": "Stage git commits by explicit file path only; never use git add -A or git add dot."}
+{"key": "pref_concise_replies", "category": "pref", "source": "user", "content": "Keep assistant replies concise and avoid rewriting unchanged code blocks."}
+{"key": "hw_daily_driver", "category": "infra", "source": "notes:hardware", "content": "Primary daily workstation is devbox-alpha; dedicated headless server node is buildbox-beta with 16 GB RAM."}
+{"key": "hw_linux_gpu", "category": "infra", "source": "notes:hardware", "content": "Linux worker gpu-box has an 8-core x86_64 CPU and CUDA compute capability 7.5 GPU running llama.cpp."}
+{"key": "ci_ubuntu_gate", "category": "ci", "source": "notes:ci", "content": "Use Ubuntu checks as the required PR gate in GitHub Actions; run macOS verification locally via scripts/verify.sh because free macOS runners stall."}
+{"key": "ci_sha_pinning", "category": "ci", "source": "notes:ci", "content": "Pin all GitHub Actions in ci-blueprints to full 40-character commit SHAs with trailing version comments."}
+{"key": "ci_security_scans", "category": "ci", "source": "notes:ci", "content": "ci-blueprints security.yml runs gitleaks secret scanning and osv-scanner dependency scanning on pull requests."}
+{"key": "ci_branch_protection", "category": "ci", "source": "notes:ci", "content": "Strict branch protection on main requires pull requests, up-to-date Ubuntu status checks, and blocks force pushes and deletions."}
+{"key": "game_speed_rule", "category": "game", "source": "notes:harbor-game", "content": "Never name a property speed on any SKNode subclass in HarborGame because it collides with SKNode.speed."}
+{"key": "game_save_optional", "category": "game", "source": "notes:harbor-game", "content": "Keep all new GameSaveData fields Optional in HarborGame so older save files remain loadable."}
+{"key": "game_selftest", "category": "game", "source": "notes:harbor-game", "content": "Verify HarborGame changes with swift run HarborGame --self-test since Command Line Tools lacks XCTest."}
+{"key": "game_landmarks", "category": "game", "source": "notes:harbor-game", "content": "North Pier, Salt Pit, and Ash Point were moved from sea onto land on HarborGame branch fix-harbor-reach."}
+{"key": "game_audio_fix", "category": "game", "source": "notes:harbor-game", "content": "HarborGame audio now restarts cleanly when switching between headphones and speakers."}
+{"key": "dg_mcp_citations", "category": "docgraph", "source": "notes:docgraph", "content": "Use docgraph query_graph with small max_paths of 3 to 5 for byte-verified line citations in documents."}
+{"key": "dg_cargo_verify", "category": "docgraph", "source": "notes:docgraph", "content": "docgraph scripts/verify.sh runs cargo test, cargo clippy, cargo build --release --lib, and swift test."}
+{"key": "local_stack_ports", "category": "local-stack", "source": "notes:local-stack", "content": "Local stack serves main LM on port 8080, router on port 8081, and embedder on port 8082."}
+{"key": "local_stack_start", "category": "local-stack", "source": "notes:local-stack", "content": "Local models stop after 15 idle minutes; run bin/start-ai before calling search_memory or ask."}
+{"key": "local_stack_logs", "category": "local-stack", "source": "notes:local-stack", "content": "Offload logs and diffs longer than 300 lines to the local 9B helper via local_rag_decide.py; use tail for shorter output."}
+{"key": "commit_driftcheck_ci", "category": "commit", "source": "commit:driftcheck:aaa1111", "content": "Add scripts/verify.sh running cargo clippy and cargo test -q in driftcheck."}
+{"key": "commit_driftcheck_old_ci", "category": "commit", "source": "commit:driftcheck-old:bbb2222", "content": "Legacy experimental driftcheck verify script using cargo test without clippy."}
+{"key": "commit_local_stack_verify", "category": "commit", "source": "commit:local-stack:ccc3333", "content": "Add scripts/verify.sh running python unittest discover -s tests -q in local-stack."}
+{"key": "commit_ci_blueprints_verify", "category": "commit", "source": "commit:ci-blueprints:ddd4444", "content": "Add scripts/verify.sh with actionlint and PyYAML syntax checks in ci-blueprints."}
