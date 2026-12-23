@@ -22,6 +22,7 @@ APP_DIR = ROOT / "app"
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
+import init_db
 import mcp_server as server
 import memory_cli
 
@@ -99,13 +100,13 @@ def load_jsonl(path: Path) -> list[dict]:
     return rows
 
 
-def seed_fixture_db(db_path: str, corpus: list[dict]) -> tuple[dict[str, int], dict[int, str]]:
+def seed_fixture_db(db_path: str, corpus: list[dict], dim: int = DIM) -> tuple[dict[str, int], dict[int, str]]:
     conn = memory_cli.connect()
     conn.execute(
         "CREATE TABLE documents (id INTEGER PRIMARY KEY AUTOINCREMENT, "
         "source TEXT NOT NULL, category TEXT NOT NULL, content TEXT NOT NULL)"
     )
-    conn.execute(f"CREATE VIRTUAL TABLE vec_items USING vec0(embedding float[{DIM}])")
+    conn.execute(f"CREATE VIRTUAL TABLE vec_items USING vec0(embedding float[{dim}])")
     conn.commit()
     conn.close()
 
@@ -284,7 +285,8 @@ def run_eval(args: argparse.Namespace) -> tuple[dict, int]:
             p.start()
         try:
             if args.mode == "fixture" or not args.live_db:
-                key_to_id, id_to_key = seed_fixture_db(memory_cli.DB_PATH, corpus)
+                dim = DIM if args.mode == "fixture" else init_db.embedding_dim()
+                key_to_id, id_to_key = seed_fixture_db(memory_cli.DB_PATH, corpus, dim)
             else:
                 key_to_id, id_to_key = {}, {}
                 conn = memory_cli.connect()
