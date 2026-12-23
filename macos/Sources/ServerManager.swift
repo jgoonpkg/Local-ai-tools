@@ -512,7 +512,17 @@ public final class ServerManager: ObservableObject {
         defer { try? handle.close() }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: python)
-        p.arguments = args
+        // mlx_vlm lets any website call it, so it is only started through the wrapper that removes that.
+        var arguments = args
+        if args.starts(with: ["-m", "mlx_vlm.server"]) {
+            let wrapper = expand("~/local-ai/app/mlx_server.py")
+            guard FileManager.default.fileExists(atPath: wrapper) else {
+                statusMessage = "Not starting \(name): \(wrapper) is missing; update the repository"
+                return false
+            }
+            arguments.replaceSubrange(0..<2, with: [wrapper])
+        }
+        p.arguments = arguments
         p.environment = env
         p.standardOutput = handle
         p.standardError = handle

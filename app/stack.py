@@ -18,6 +18,7 @@ from pathlib import Path
 
 CONFIG_VERSION = 1
 REPO_ROOT = Path(__file__).resolve().parent.parent
+MLX_SERVER = str(Path(__file__).resolve().with_name("mlx_server.py"))  # mlx_vlm without browser access
 DEFAULT_CONFIG_PATH = Path(os.environ.get("LOCAL_AI_CONFIG", "~/.config/local-ai/stack.json")).expanduser()
 DEFAULT_BASE = Path(os.environ.get("LOCAL_AI_HOME", str(REPO_ROOT))).expanduser()
 
@@ -79,6 +80,19 @@ def resolve_backend(os_name: str, arch: str, requested: str) -> str:
     return "llama_cpp"
 
 
+def _usable_extras(cfg: dict) -> list[dict]:
+    """Extra models that name both a model and a real port; the app saves half-filled ones."""
+    usable = []
+    for extra in cfg.get("extra") or []:
+        try:
+            model, port = str(extra["model"]).strip(), int(extra["port"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if model and 0 < port < 65536:
+            usable.append({"model": model, "port": port})
+    return usable
+
+
 def _router_model_flag(model: str) -> str:
     """A reranker loaded with --model sits in the text slot and /v1/rerank loads a second copy."""
     return "--reranker-model" if "reranker" in Path(model).name.lower() else "--model"
@@ -107,7 +121,7 @@ def plan_processes(
     if backend == "mlx":
         if cfg["main"].get("enabled", True):
             cmd = [
-                py, "-m", "mlx_vlm.server", "--host", bind_host,
+                py, MLX_SERVER, "--host", bind_host,
                 "--port", str(cfg["main"]["port"]),
                 "--model", expand(cfg["main"]["model"]),
                 "--max-kv-size", str(ctx),
@@ -120,7 +134,7 @@ def plan_processes(
             specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd, env))
         if cfg["router"].get("enabled", True):
             cmd = [
-                py, "-m", "mlx_vlm.server", "--host", bind_host,
+                py, MLX_SERVER, "--host", bind_host,
                 "--port", str(cfg["router"]["port"]),
                 _router_model_flag(cfg["router"]["model"]), expand(cfg["router"]["model"]),
                 "--max-kv-size", str(r_ctx),
@@ -129,14 +143,14 @@ def plan_processes(
             specs.append(ProcessSpec("router", int(cfg["router"]["port"]), cmd))
         if cfg["embedder"].get("enabled", True):
             cmd = [
-                py, "-m", "mlx_vlm.server", "--host", bind_host,
+                py, MLX_SERVER, "--host", bind_host,
                 "--port", str(cfg["embedder"]["port"]),
                 "--embedding-model", expand(cfg["embedder"]["model"]),
             ]
             specs.append(ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd))
-        for extra in cfg.get("extra", []):
+        for extra in _usable_extras(cfg):
             cmd = [
-                py, "-m", "mlx_vlm.server", "--host", bind_host,
+                py, MLX_SERVER, "--host", bind_host,
                 "--port", str(extra["port"]),
                 "--model", expand(extra["model"]),
                 "--max-num-seqs", "1",
@@ -169,7 +183,7 @@ def plan_processes(
                 "--embeddings", "-np", "1", "-ngl", str(ngl),
             ]
             specs.append(ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd))
-        for extra in cfg.get("extra", []):
+        for extra in _usable_extras(cfg):
             cmd = [
                 "llama-server", "--host", bind_host,
                 "--port", str(extra["port"]),
@@ -315,6 +329,12 @@ def stop_name(name: str, logs_dir: Path) -> str:
         return f"{name}: PID {pid} already exited"
 
 
+def stop_all(logs_dir: Path) -> list[str]:
+    """Stop every server that left a PID file, including ones the config no longer enables."""
+    results = [stop_name(p.stem, logs_dir) for p in sorted(logs_dir.glob("*.pid"))]
+    return results or ["no running servers recorded"]
+
+
 def run_doctor(cfg: dict) -> int:
     os_name, arch = platform.system(), platform.machine()
     backend = resolve_backend(os_name, arch, cfg.get("backend", "auto"))
@@ -438,11 +458,9 @@ def main() -> int:
         for s in specs:
             print(start_spec(s, logs_dir))
     elif args.action == "stop":
-        for s in specs:
-            print(stop_name(s.name, logs_dir))
+        print("\n".join(stop_all(logs_dir)))
     elif args.action == "restart":
-        for s in specs:
-            print(stop_name(s.name, logs_dir))
+        print("\n".join(stop_all(logs_dir)))
         time.sleep(1.0)
         for s in specs:
             print(start_spec(s, logs_dir))

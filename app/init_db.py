@@ -1,6 +1,7 @@
 import json
 import sqlite3
 import struct
+import sys
 import sqlite_vec
 from pathlib import Path
 
@@ -14,7 +15,7 @@ def serialize_f32(vector: list[float]) -> bytes:
 def embedding_dim() -> int:
     """Vector size of the configured embedder; 384 (bge-small) if its config can't be read."""
     try:
-        return int(json.loads((Path(memory_cli.EMBED_MODEL) / "config.json").read_text())["hidden_size"])
+        return int(json.loads((Path(memory_cli.embed_model()) / "config.json").read_text())["hidden_size"])
     except (OSError, ValueError, KeyError, TypeError):
         return 384
 
@@ -41,8 +42,13 @@ def main():
         )
     """)
 
-    # Test insert & vector search with a temporary dummy row, then roll back
     dummy_vec = [0.01] * dim
+    try:
+        memory_cli.check_model(conn, serialize_f32(dummy_vec))  # records the embedder
+    except memory_cli.ModelMismatch as exc:
+        sys.exit(str(exc))
+
+    # Test insert & vector search with a temporary dummy row, then roll back
     cur = conn.execute(
         "INSERT INTO documents (source, category, content) VALUES (?, ?, ?)",
         ("test.txt", "general", "Sample verification text")
