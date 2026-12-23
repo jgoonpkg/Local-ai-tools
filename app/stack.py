@@ -345,13 +345,11 @@ def write_opencode_config(cfg: dict, path: Path | None = None) -> Path:
     target = path or Path("~/.config/opencode/opencode.json").expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
     existing: dict = {}
-    if target.exists():
-        try:
-            loaded = json.loads(target.read_text())
-            if isinstance(loaded, dict):
-                existing = loaded
-        except json.JSONDecodeError:
-            pass
+    if target.exists() and (text := target.read_text()).strip():
+        # Never replace a file we can't read: that would drop the user's own settings.
+        existing = json.loads(text)
+        if not isinstance(existing, dict):
+            raise ValueError("top level is not a JSON object")
     generated = build_opencode_config(cfg)
     existing["$schema"] = generated["$schema"]
     existing["providers"] = {**existing.get("providers", {}), **generated["providers"]}
@@ -378,7 +376,11 @@ def main() -> int:
         if args.dry_run:
             print(json.dumps(build_opencode_config(cfg), indent=2))
             return 0
-        out = write_opencode_config(cfg)
+        try:
+            out = write_opencode_config(cfg)
+        except ValueError as exc:
+            print(f"OpenCode config left unchanged; fix it and retry: {exc}", file=sys.stderr)
+            return 1
         print(f"Wrote OpenCode config with local provider + MCP to {out}")
         return 0
 

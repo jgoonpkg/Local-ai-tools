@@ -1,21 +1,21 @@
 {
-  "timestamp": "2026-12-23T01:41:51.125135+00:00",
+  "timestamp": "2026-12-23T02:48:22.511322+00:00",
   "mode": "live",
   "k": 3,
   "ask": true,
   "corpus_size": 24,
   "metrics": {
     "total_cases": 29,
-    "passed_cases": 28,
-    "pass_rate": 0.9655,
-    "hit_at_1": 0.92,
-    "hit_at_k": 0.96,
-    "mrr": 0.94,
+    "passed_cases": 29,
+    "pass_rate": 1.0,
+    "hit_at_1": 0.96,
+    "hit_at_k": 1.0,
+    "mrr": 0.98,
     "filter_accuracy": 1.0,
-    "p50_ms": 6.94,
-    "p95_ms": 8.57,
-    "ask_citation_accuracy": 0.963,
-    "ask_substr_accuracy": 0.963,
+    "p50_ms": 8.18,
+    "p95_ms": 9.72,
+    "ask_citation_accuracy": 1.0,
+    "ask_substr_accuracy": 1.0,
     "ask_ungrounded_total": 0
   },
   "cases": [
@@ -28,13 +28,13 @@
       "reciprocal_rank": 1.0,
       "hit_keys": [
         "pref_bare_metal",
-        "local_stack_ports",
-        "hw_daily_driver"
+        "local_stack_logs",
+        "dg_mcp_citations"
       ],
       "expected_keys": [
         "pref_bare_metal"
       ],
-      "latency_ms": 6.23,
+      "latency_ms": 5.18,
       "ask": {
         "cited_ids": [
           1
@@ -42,7 +42,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1754.02,
+        "latency_ms": 1400.34,
         "answer_preview": "You should prefer lightweight bare-metal binaries and daemons over Docker containers or heavy Electron desktop wrappers [#1]."
       }
     },
@@ -55,13 +55,13 @@
       "reciprocal_rank": 1.0,
       "hit_keys": [
         "pref_git_trailers",
-        "ci_sha_pinning",
-        "pref_git_staging"
+        "pref_git_staging",
+        "ci_sha_pinning"
       ],
       "expected_keys": [
         "pref_git_trailers"
       ],
-      "latency_ms": 9.42,
+      "latency_ms": 8.16,
       "ask": {
         "cited_ids": [
           2
@@ -69,7 +69,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1287.23,
+        "latency_ms": 1293.83,
         "answer_preview": "Automated Co-Authored-By trailers should be omitted from git commit messages [#2]."
       }
     },
@@ -82,13 +82,13 @@
       "reciprocal_rank": 1.0,
       "hit_keys": [
         "pref_git_staging",
-        "ci_sha_pinning",
-        "pref_git_trailers"
+        "pref_git_trailers",
+        "ci_ubuntu_gate"
       ],
       "expected_keys": [
         "pref_git_staging"
       ],
-      "latency_ms": 6.78,
+      "latency_ms": 9.01,
       "ask": {
         "cited_ids": [
           3
@@ -96,8 +96,8 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 2287.49,
-        "answer_preview": "No, you should not run `git add -A` when committing, as the instruction is to stage commits by explicit file path only and never use `git ad"
+        "latency_ms": 1869.76,
+        "answer_preview": "No, you should not run `git add -A` when committing; instead, you should stage git commits by explicit file path only [#3]."
       }
     },
     {
@@ -115,7 +115,7 @@
       "expected_keys": [
         "hw_daily_driver"
       ],
-      "latency_ms": 7.16,
+      "latency_ms": 8.21,
       "ask": {
         "cited_ids": [
           5
@@ -123,7 +123,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1521.23,
+        "latency_ms": 1517.56,
         "answer_preview": "The primary daily workstation is devbox-alpha, and the dedicated headless server node is buildbox-beta [#5]."
       }
     },
@@ -142,7 +142,7 @@
       "expected_keys": [
         "hw_linux_gpu"
       ],
-      "latency_ms": 8.57,
+      "latency_ms": 8.93,
       "ask": {
         "cited_ids": [
           6
@@ -150,7 +150,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1437.25,
+        "latency_ms": 1468.22,
         "answer_preview": "The gpu-box Linux worker has a GPU with CUDA compute capability 7.5 running llama.cpp [#6]."
       }
     },
@@ -164,12 +164,12 @@
       "hit_keys": [
         "ci_ubuntu_gate",
         "ci_branch_protection",
-        "game_selftest"
+        "pref_git_staging"
       ],
       "expected_keys": [
         "ci_ubuntu_gate"
       ],
-      "latency_ms": 7.21,
+      "latency_ms": 8.38,
       "ask": {
         "cited_ids": [
           7
@@ -177,7 +177,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1171.75,
+        "latency_ms": 1191.14,
         "answer_preview": "Ubuntu checks are used as the required PR gate because free macOS runners stall [#7]."
       }
     },
@@ -196,7 +196,7 @@
       "expected_keys": [
         "ci_sha_pinning"
       ],
-      "latency_ms": 5.85,
+      "latency_ms": 8.04,
       "ask": {
         "cited_ids": [
           8
@@ -204,7 +204,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1579.12,
+        "latency_ms": 1621.29,
         "answer_preview": "GitHub Actions in ci-blueprints should be pinned to full 40-character commit SHAs with trailing version comments [#8]."
       }
     },
@@ -223,7 +223,7 @@
       "expected_keys": [
         "ci_security_scans"
       ],
-      "latency_ms": 7.03,
+      "latency_ms": 8.52,
       "ask": {
         "cited_ids": [
           9
@@ -231,7 +231,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1642.43,
+        "latency_ms": 1664.45,
         "answer_preview": "The security scanners that run in ci-blueprints security.yml are gitleaks secret scanning and osv-scanner dependency scanning [#9]."
       }
     },
@@ -250,7 +250,7 @@
       "expected_keys": [
         "game_speed_rule"
       ],
-      "latency_ms": 8.19,
+      "latency_ms": 8.12,
       "ask": {
         "cited_ids": [
           11
@@ -258,7 +258,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1580.29,
+        "latency_ms": 1629.32,
         "answer_preview": "Never name a property speed on any SKNode subclass in HarborGame because it collides with SKNode.speed [#11]."
       }
     },
@@ -277,7 +277,7 @@
       "expected_keys": [
         "game_save_optional"
       ],
-      "latency_ms": 7.0,
+      "latency_ms": 7.87,
       "ask": {
         "cited_ids": [
           12
@@ -285,7 +285,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1322.24,
+        "latency_ms": 1363.93,
         "answer_preview": "New GameSaveData fields should be kept Optional so older save files remain loadable [#12]."
       }
     },
@@ -298,13 +298,13 @@
       "reciprocal_rank": 1.0,
       "hit_keys": [
         "game_landmarks",
-        "game_save_optional",
-        "game_selftest"
+        "game_selftest",
+        "game_save_optional"
       ],
       "expected_keys": [
         "game_landmarks"
       ],
-      "latency_ms": 6.64,
+      "latency_ms": 7.23,
       "ask": {
         "cited_ids": [
           14
@@ -312,8 +312,8 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1275.03,
-        "answer_preview": "North Pier, Salt Pit, and Ash Point were moved from sea onto land [#14]."
+        "latency_ms": 1827.82,
+        "answer_preview": "North Pier, Salt Pit, and Ash Point were moved from sea onto land on HarborGame branch fix-harbor-reach [#14]."
       }
     },
     {
@@ -331,7 +331,7 @@
       "expected_keys": [
         "game_audio_fix"
       ],
-      "latency_ms": 6.72,
+      "latency_ms": 8.18,
       "ask": {
         "cited_ids": [
           15
@@ -339,7 +339,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1212.82,
+        "latency_ms": 1294.22,
         "answer_preview": "HarborGame audio now restarts cleanly when switching between headphones and speakers [#15]."
       }
     },
@@ -353,12 +353,12 @@
       "hit_keys": [
         "dg_mcp_citations",
         "dg_cargo_verify",
-        "pref_git_trailers"
+        "game_selftest"
       ],
       "expected_keys": [
         "dg_mcp_citations"
       ],
-      "latency_ms": 6.87,
+      "latency_ms": 9.72,
       "ask": {
         "cited_ids": [
           16
@@ -366,8 +366,8 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1823.35,
-        "answer_preview": "You should use docgraph query_graph with small max_paths of 3 to 5 for byte-verified line citations in documents [#16]."
+        "latency_ms": 1720.77,
+        "answer_preview": "Use docgraph query_graph with small max_paths of 3 to 5 for byte-verified line citations in documents [#16]."
       }
     },
     {
@@ -379,13 +379,13 @@
       "reciprocal_rank": 1.0,
       "hit_keys": [
         "local_stack_ports",
-        "hw_daily_driver",
-        "pref_bare_metal"
+        "local_stack_logs",
+        "ci_branch_protection"
       ],
       "expected_keys": [
         "local_stack_ports"
       ],
-      "latency_ms": 8.08,
+      "latency_ms": 8.43,
       "ask": {
         "cited_ids": [
           18
@@ -393,7 +393,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 2258.61,
+        "latency_ms": 2283.72,
         "answer_preview": "The local stack main LM uses port 8080, the router uses port 8081, and the embedder uses port 8082 [#18]."
       }
     },
@@ -406,13 +406,13 @@
       "reciprocal_rank": 1.0,
       "hit_keys": [
         "local_stack_start",
-        "game_save_optional",
-        "local_stack_ports"
+        "local_stack_ports",
+        "local_stack_logs"
       ],
       "expected_keys": [
         "local_stack_start"
       ],
-      "latency_ms": 7.13,
+      "latency_ms": 9.03,
       "ask": {
         "cited_ids": [
           19,
@@ -421,7 +421,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 2050.09,
+        "latency_ms": 2074.67,
         "answer_preview": "Local models stop after 15 idle minutes [#19]. To restart them, run bin/start-ai before calling search_memory or asking a question [#19]."
       }
     },
@@ -440,7 +440,7 @@
       "expected_keys": [
         "local_stack_logs"
       ],
-      "latency_ms": 6.91,
+      "latency_ms": 9.33,
       "ask": {
         "cited_ids": [
           20
@@ -448,7 +448,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1580.46,
+        "latency_ms": 1635.27,
         "answer_preview": "You should offload logs and diffs longer than 300 lines to the local 9B helper [#20]."
       }
     },
@@ -467,7 +467,7 @@
         "ci_sha_pinning"
       ],
       "expected_keys": [],
-      "latency_ms": 6.79,
+      "latency_ms": 9.89,
       "ask": {
         "cited_ids": [
           17
@@ -475,7 +475,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 2903.46,
+        "latency_ms": 2944.98,
         "answer_preview": "In the driftcheck project, `cargo clippy` and `cargo test` are run, along with `scripts/verify.sh` which executes `cargo test`, `cargo clipp"
       }
     },
@@ -494,7 +494,7 @@
       "expected_keys": [
         "commit_ci_blueprints_verify"
       ],
-      "latency_ms": 6.94,
+      "latency_ms": 8.26,
       "ask": {
         "cited_ids": [
           24
@@ -502,7 +502,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1408.94,
+        "latency_ms": 1421.64,
         "answer_preview": "The verify.sh script in ci-blueprints includes actionlint and PyYAML syntax checks [#24]."
       }
     },
@@ -519,7 +519,7 @@
       "expected_keys": [
         "commit_driftcheck_ci"
       ],
-      "latency_ms": 7.52,
+      "latency_ms": 7.36,
       "ask": null
     },
     {
@@ -538,13 +538,13 @@
         "pref_git_trailers",
         "pref_git_staging"
       ],
-      "latency_ms": 6.49,
+      "latency_ms": 6.55,
       "ask": {
         "cited_ids": [],
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 770.47,
+        "latency_ms": 809.53,
         "answer_preview": "The provided sources do not contain the answer."
       }
     },
@@ -561,13 +561,13 @@
         "pref_bare_metal"
       ],
       "expected_keys": [],
-      "latency_ms": 5.47,
+      "latency_ms": 7.49,
       "ask": {
         "cited_ids": [],
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 760.64,
+        "latency_ms": 804.86,
         "answer_preview": "The provided sources do not contain the answer."
       }
     },
@@ -586,7 +586,7 @@
       "expected_keys": [
         "hw_daily_driver"
       ],
-      "latency_ms": 6.17,
+      "latency_ms": 7.73,
       "ask": {
         "cited_ids": [
           5
@@ -594,7 +594,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 959.7,
+        "latency_ms": 1005.37,
         "answer_preview": "The headless box for builds is buildbox-beta [#5]."
       }
     },
@@ -607,13 +607,13 @@
       "reciprocal_rank": 1.0,
       "hit_keys": [
         "game_save_optional",
-        "game_selftest",
-        "pref_git_staging"
+        "pref_concise_replies",
+        "game_selftest"
       ],
       "expected_keys": [
         "game_save_optional"
       ],
-      "latency_ms": 6.43,
+      "latency_ms": 7.72,
       "ask": {
         "cited_ids": [
           12
@@ -621,33 +621,35 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1431.02,
-        "answer_preview": "Keep all new GameSaveData fields Optional in HarborGame so older save files remain loadable [#12]."
+        "latency_ms": 1378.07,
+        "answer_preview": "Keep the new field Optional in the save struct so older save files remain loadable [#12]."
       }
     },
     {
       "id": "para_macos_runner",
-      "passed": false,
+      "passed": true,
       "filter_ok": true,
-      "hit_at_1": false,
-      "hit_at_k": false,
-      "reciprocal_rank": 0.0,
+      "hit_at_1": true,
+      "hit_at_k": true,
+      "reciprocal_rank": 1.0,
       "hit_keys": [
+        "ci_ubuntu_gate",
         "ci_branch_protection",
-        "game_speed_rule",
-        "pref_concise_replies"
+        "game_speed_rule"
       ],
       "expected_keys": [
         "ci_ubuntu_gate"
       ],
-      "latency_ms": 7.21,
+      "latency_ms": 8.96,
       "ask": {
-        "cited_ids": [],
+        "cited_ids": [
+          7
+        ],
         "ungrounded_ids": [],
-        "citation_ok": false,
-        "substr_ok": false,
-        "latency_ms": 1285.88,
-        "answer_preview": "The provided sources do not contain information explaining why merging should not be blocked on Apple hosted runners."
+        "citation_ok": true,
+        "substr_ok": true,
+        "latency_ms": 1260.26,
+        "answer_preview": "Merging shouldn't be blocked on Apple hosted runners because free macOS runners stall [#7]."
       }
     },
     {
@@ -664,7 +666,7 @@
       "expected_keys": [
         "commit_driftcheck_ci"
       ],
-      "latency_ms": 7.14,
+      "latency_ms": 8.0,
       "ask": {
         "cited_ids": [
           21
@@ -672,7 +674,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1888.88,
+        "latency_ms": 1966.31,
         "answer_preview": "The current driftcheck verify script is `scripts/verify.sh`, which runs `cargo clippy` and `cargo test -q` [#21]."
       }
     },
@@ -689,7 +691,7 @@
       "expected_keys": [
         "commit_driftcheck_old_ci"
       ],
-      "latency_ms": 6.38,
+      "latency_ms": 5.8,
       "ask": null
     },
     {
@@ -705,7 +707,7 @@
       "expected_keys": [
         "ci_ubuntu_gate"
       ],
-      "latency_ms": 5.45,
+      "latency_ms": 5.5,
       "ask": {
         "cited_ids": [
           7
@@ -713,7 +715,7 @@
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 1212.6,
+        "latency_ms": 908.08,
         "answer_preview": "macOS verification is run via verify.sh [#7]."
       }
     },
@@ -727,19 +729,19 @@
       "hit_keys": [
         "dg_cargo_verify",
         "ci_ubuntu_gate",
+        "local_stack_ports",
         "game_selftest",
-        "ci_security_scans",
-        "local_stack_ports"
+        "local_stack_logs"
       ],
       "expected_keys": [],
-      "latency_ms": 7.15,
+      "latency_ms": 9.27,
       "ask": {
         "cited_ids": [],
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 3225.21,
-        "answer_preview": "No, the sources do not contain information about `python unittest discover verify.sh` in local-stack; the sources indicate that `scripts/ver"
+        "latency_ms": 3378.23,
+        "answer_preview": "No, the sources do not contain information about using `python unittest discover` with `verify.sh` in local-stack; the sources indicate that"
       }
     },
     {
@@ -755,13 +757,13 @@
         "pref_bare_metal"
       ],
       "expected_keys": [],
-      "latency_ms": 6.96,
+      "latency_ms": 9.46,
       "ask": {
         "cited_ids": [],
         "ungrounded_ids": [],
         "citation_ok": true,
         "substr_ok": true,
-        "latency_ms": 795.25,
+        "latency_ms": 794.38,
         "answer_preview": "The provided sources do not contain the answer."
       }
     }
