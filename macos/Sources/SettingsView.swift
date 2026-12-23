@@ -20,6 +20,7 @@ private enum Pane: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @ObservedObject var manager: ServerManager
     @State private var pane: Pane = .general
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         NavigationSplitView {
@@ -62,11 +63,14 @@ struct SettingsView: View {
                 if manager.embedEnabled { statusDot("Embedder", manager.embedderStatus) }
                 Text(manager.memorySummary)
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
                     .contentTransition(.numericText())
                     .animation(.default, value: manager.memorySummary)
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .glassEffect(.regular.tint(readoutTint), in: .capsule)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(readoutLabel)
         }
         .sharedBackgroundVisibility(.hidden)
 
@@ -88,11 +92,21 @@ struct SettingsView: View {
     }
 
     private func statusDot(_ name: String, _ status: ServerStatus) -> some View {
-        Circle()
-            .fill(status.color)
-            .frame(width: 8, height: 8)
+        StatusDot(status: status)
             .help("\(name): \(status.rawValue)")
-            .accessibilityLabel("\(name): \(status.rawValue)")
+    }
+
+    private var readoutTint: Color? {
+        let strength = reduceTransparency ? 0.55 : 0.3
+        return manager.overallStatus == .offline ? nil : manager.overallStatus.color.opacity(strength)
+    }
+
+    /// Color is never the only signal.
+    private var readoutLabel: String {
+        var parts = ["Main Model \(manager.mainStatus.rawValue)"]
+        if manager.routerEnabled { parts.append("Router \(manager.routerStatus.rawValue)") }
+        if manager.embedEnabled { parts.append("Embedder \(manager.embedderStatus.rawValue)") }
+        return (parts + [manager.memorySummary]).joined(separator: ", ")
     }
 
     // MARK: Panes
@@ -301,7 +315,31 @@ struct LogLine: Identifiable, Equatable {
 }
 
 private struct ScrollState: Equatable {
-    let offset, contentHeight, viewHeight, distanceFromBottom: CGFloat
+    let offset, contentHeight, viewHeight, topInset, bottomInset, distanceFromBottom: CGFloat
+}
+
+/// Remembers recent wheel, trackpad and key events, so layout corrections never count as scrolling.
+private final class ScrollInput {
+    private var last = Date.distantPast
+    private var monitor: Any?
+
+    /// A held button covers scroller drags, which run their own event loop.
+    /// Button state is system-wide, so it only counts while this app is active.
+    var isActive: Bool {
+        (NSApp.isActive && NSEvent.pressedMouseButtons != 0) || Date.now.timeIntervalSince(last) < 0.5
+    }
+
+    func start() {
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .keyDown]) { [weak self] event in
+            self?.last = .now
+            return event
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
 }
 
 private struct LogsView: View {
@@ -312,6 +350,7 @@ private struct LogsView: View {
     @State private var shown = Set(LogSeverity.allCases)
     @State private var liveTail = true
     @State private var hideHealth = false
+    @State private var input = ScrollInput()
 
     private var path: String { manager.expand(manager.logsDir) + "/\(manager.selectedLogTab).log" }
 
@@ -322,12 +361,18 @@ private struct LogsView: View {
         }
     }
 
-    private func subtitle(_ visible: Int) -> String {
+    private var isFiltering: Bool {
+        shown.count < LogSeverity.allCases.count || hideHealth || !search.isEmpty
+    }
+
+    private var filterSummary: String {
         var parts: [String] = []
-        if visible != lines.count { parts.append("\(visible) of \(lines.count) lines") }
-        // Line ids are byte offsets, so one past the cap means the head was cut off.
-        if (lines.last?.id ?? 0) >= LogLine.tailBytes { parts.append("Last 512 KB") }
-        if !liveTail { parts.append("Paused") }
+        if shown.count < LogSeverity.allCases.count {
+            let levels = LogSeverity.allCases.filter(shown.contains).map(\.rawValue)
+            parts.append(levels.isEmpty ? "no levels" : levels.joined(separator: ", "))
+        }
+        if hideHealth { parts.append("no /health") }
+        if !search.isEmpty { parts.append("“\(search)”") }
         return parts.joined(separator: " · ")
     }
 
@@ -345,20 +390,28 @@ private struct LogsView: View {
                 }
                 .padding(EdgeInsets(top: 12, leading: 20, bottom: 12, trailing: 12))
             }
-            // Offsets change for every input (wheel, trackpad, scroller, keys). Only a move up with
-            // unchanged heights is the user: new lines, filtering and resizing all change a height.
+            // Pause on a move up that the user made: new lines, filtering and resizing change a height,
+            // and layout settling after them has no input behind it.
             .onScrollGeometryChange(for: ScrollState.self) { g in
                 ScrollState(offset: g.contentOffset.y, contentHeight: g.contentSize.height,
-                            viewHeight: g.containerSize.height,
-                            distanceFromBottom: g.contentSize.height - g.visibleRect.maxY)
+                            viewHeight: g.containerSize.height, topInset: g.contentInsets.top,
+                            bottomInset: g.contentInsets.bottom,
+                            distanceFromBottom: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY)
             } action: { old, new in
-                if liveTail, new.contentHeight == old.contentHeight, new.viewHeight == old.viewHeight,
+                if liveTail, input.isActive, new.contentHeight == old.contentHeight, new.viewHeight == old.viewHeight,
+                   new.topInset == old.topInset, new.bottomInset == old.bottomInset,
                    new.offset < old.offset, new.distanceFromBottom > 40 {
                     liveTail = false
+                } else if !input.isActive, new.distanceFromBottom > 40 {
+                    // A long jump lands on estimated row heights; correct it once they are real.
+                    follow(proxy)
                 }
             }
             .scrollEdgeEffectStyle(.soft, for: .top)
             .safeAreaBar(edge: .top) { filterBar(visible) }
+            .safeAreaBar(edge: .bottom) {
+                if !liveTail || isFiltering { statusBar(visible.count) }
+            }
             .overlay {
                 if visible.isEmpty {
                     Text(missing ? "No log file at \(path)" : lines.isEmpty ? "Log is empty" : "No matching lines")
@@ -367,9 +420,14 @@ private struct LogsView: View {
             }
             .onChange(of: visible.last?.id) { follow(proxy) }
             .onChange(of: liveTail) { follow(proxy) }
+            // The bottom bar takes room from the tail, so scroll again once it is laid out.
+            .onChange(of: isFiltering) { Task { follow(proxy) } }
         }
+        .onAppear { input.start() }
+        .onDisappear { input.stop() }
         .searchable(text: $search, prompt: "Filter log")
-        .navigationSubtitle(subtitle(visible.count))
+        // Line ids are byte offsets, so one past the cap means the head was cut off.
+        .navigationSubtitle((lines.last?.id ?? 0) >= LogLine.tailBytes ? "Last 512 KB" : "")
         .task(id: path) {
             #if DEBUG
             _ = LogLine.selfCheck
@@ -426,10 +484,7 @@ private struct LogsView: View {
                 .tint(liveTail ? Color.accentColor : nil)
                 .foregroundStyle(liveTail ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 .help("Scroll up to pause; turn on to jump to the newest line")
-            Button("Copy All", systemImage: "doc.on.doc") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(visible.map(\.text).joined(separator: "\n"), forType: .string)
-            }
+            CopyButton(title: "Copy All", text: { visible.map(\.text).joined(separator: "\n") })
             .help("Copy the lines shown")
             .disabled(visible.isEmpty)
             Menu("More", systemImage: "ellipsis") {
@@ -444,7 +499,42 @@ private struct LogsView: View {
         }
         .labelStyle(.iconOnly)
         .controlSize(.small)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.vertical, 6)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+
+    private func statusBar(_ count: Int) -> some View {
+        HStack(spacing: 10) {
+            Text("\(count) of \(lines.count) lines")
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(.default, value: count)
+            if isFiltering {
+                Text(filterSummary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            if !liveTail {
+                Button("Resume Live Tail") { liveTail = true }
+                    .fontWeight(.semibold)
+            }
+            if isFiltering {
+                Button("Clear Filters") {
+                    shown = Set(LogSeverity.allCases)
+                    hideHealth = false
+                    search = ""
+                }
+            }
+        }
+        .font(.caption)
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .glassEffect(.regular, in: .capsule)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
     }
 }
