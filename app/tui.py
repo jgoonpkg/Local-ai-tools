@@ -103,7 +103,7 @@ class LocalAITUI(App):
         await self.action_start_all()
 
     async def action_stop_all(self) -> None:
-        res = await asyncio.to_thread(lambda: [stack.stop_name(n, self.logs_dir) for n in ("server", "router", "embedder")])
+        res = await asyncio.to_thread(stack.stop_all, self.logs_dir)
         self.query_one("#msg", Static).update(" | ".join(res))
         await self.refresh_all()
 

@@ -1,0 +1,5 @@
+[lint]
+# Bug rules only; pinned so a user-level ruff config cannot change the result.
+select = ["E4", "E7", "E9", "F", "B"]
+# sys.path is set up before the app imports.
+ignore = ["E402", "E731"]

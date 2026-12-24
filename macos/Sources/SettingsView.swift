@@ -2,7 +2,7 @@ import SwiftUI
 
 private enum Pane: String, CaseIterable, Identifiable {
     case general = "General", runtime = "Runtime", main = "Main Model"
-    case router = "Router", embedder = "Embedder", logs = "Logs"
+    case router = "Router", embedder = "Embedder", extra = "Other Models", logs = "Logs"
 
     var id: Self { self }
     var icon: String {
@@ -12,6 +12,7 @@ private enum Pane: String, CaseIterable, Identifiable {
         case .main: "cpu"
         case .router: "arrow.triangle.branch"
         case .embedder: "square.grid.3x3"
+        case .extra: "plus.square.on.square"
         case .logs: "doc.text.magnifyingglass"
         }
     }
@@ -47,6 +48,7 @@ struct SettingsView: View {
                 case .main: mainModel
                 case .router: router
                 case .embedder: embedder
+                case .extra: ExtraModelsPane(manager: manager)
                 case .logs: EmptyView()
                 }
             }
@@ -116,11 +118,7 @@ struct SettingsView: View {
             LabeledContent("Preset") {
                 PresetPicker(manager: manager).frame(width: 280)
             }
-            LabeledContent("Custom profile") {
-                Button("Save Current") { manager.saveCustomProfile() }
-                Button("Load") { manager.loadCustomProfile() }
-                    .disabled(!manager.hasCustomProfile)
-            }
+            PresetEditor(manager: manager)
             if !manager.statusMessage.isEmpty {
                 Text(manager.statusMessage)
                     .font(.caption)
