@@ -466,6 +466,16 @@ public final class ServerManager: ObservableObject {
         embedderStatus = .offline
     }
 
+    /// Lets other apps use the picture model on port 8084. It holds no model until one of them asks for a picture.
+    func startJobs() {
+        ModelSetup.shared.rescan()
+        let py = expand(pythonPath), script = expand("~/local-ai/app/jobs_server.py")
+        guard let model = ModelSetup.shared.folder(for: .images), FileManager.default.isExecutableFile(atPath: py),
+              FileManager.default.fileExists(atPath: script) else { return }
+        stopServer(name: "jobs", sync: true)
+        _ = spawnServer(name: "jobs", python: py, args: [script, "8084", "images=" + model], env: ProcessInfo.processInfo.environment)
+    }
+
     /// A short-lived server for one image, voice, transcription or reading job. It never goes online or on the network.
     func startTools(port: UInt16) -> Bool {
         let py = expand(pythonPath)
@@ -480,6 +490,7 @@ public final class ServerManager: ObservableObject {
         if routerEnabled { startRouter() }
         if embedEnabled { startEmbedder() }
         extras.forEach { startExtra($0) }
+        startJobs()
         statusMessage = "Starting enabled servers..."
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.refreshStatus() }
     }
@@ -487,6 +498,7 @@ public final class ServerManager: ObservableObject {
     public func stopStack(onlyIfStartedByApp: Bool = false, wait: Bool = false) {
         let sync = wait
         stopServer(name: "tools", sync: sync)
+        stopServer(name: "jobs", sync: sync)
         for extra in extras where !onlyIfStartedByApp || startedExtras.contains(extra.id) { stopExtra(extra, sync: sync) }
         if !onlyIfStartedByApp || didStartMain { stopServer(name: "server", sync: sync); didStartMain = false; mainStatus = .offline }
         if !onlyIfStartedByApp || didStartRouter { stopServer(name: "router", sync: sync); didStartRouter = false; routerStatus = .offline }
