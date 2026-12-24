@@ -119,6 +119,10 @@ final class ModelSetup: ObservableObject {
         installed = found
     }
 
+    func folder(for job: Job) -> String? {
+        CatalogModel.all.lazy.filter { $0.job == job }.compactMap { self.installed[$0.repo] }.first
+    }
+
     /// The catalogue name when the folder is recognised, otherwise the folder's own name.
     var mainName: String {
         let repo = installed.first { isMain($0.value) }?.key
@@ -152,6 +156,7 @@ final class ModelSetup: ObservableObject {
                 try await use(folder, model)
             } else {
                 message = "\(model.name) is ready."
+                if model.job == .images { manager.startJobs() }
             }
         } catch {
             message = cancelled ? "Download stopped. Set up again to continue where it left off." : error.localizedDescription
