@@ -2,23 +2,27 @@ import AppKit
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    weak var manager: ServerManager?
-    func applicationWillTerminate(_ notification: Notification) {
-        if let mgr = manager, mgr.stopOnQuit {
-            mgr.stopStack(onlyIfStartedByApp: true)
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let manager = ServerManager.shared
+        guard manager.stopOnQuit else { return .terminateNow }
+        guard !manager.isQuitting else { return .terminateLater }
+        manager.stopForQuit {
+            // While it waits, AppKit runs the main loop in modal mode, where the main queue may not drain.
+            RunLoop.main.perform(inModes: [.common, .modalPanel]) { sender.reply(toApplicationShouldTerminate: true) }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
         }
+        return .terminateLater
     }
 }
 
 @main
 struct LocalAIApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
-    @StateObject private var manager = ServerManager()
+    @StateObject private var manager = ServerManager.shared
 
     var body: some Scene {
         MenuBarExtra {
             MenuBarContentView(manager: manager)
-                .onAppear { delegate.manager = manager }
         } label: {
             Image(nsImage: menuBarStatusImage)
         }
@@ -43,7 +47,9 @@ struct LocalAIApp: App {
                 tinted?.draw(in: NSRect(x: 1, y: 2, width: 15, height: 15))
             }
             let dotColor: NSColor
-            if manager.mainStatus == .online || manager.routerStatus == .online || manager.embedderStatus == .online {
+            if manager.isQuitting {
+                dotColor = .systemOrange
+            } else if manager.mainStatus == .online || manager.routerStatus == .online || manager.embedderStatus == .online {
                 dotColor = .systemGreen
             } else if manager.mainStatus == .loading || manager.routerStatus == .loading || manager.embedderStatus == .loading {
                 dotColor = .systemOrange
@@ -378,7 +384,8 @@ struct MenuBarContentView: View {
                 Toggle("Stop on quit", isOn: $manager.stopOnQuit)
                     .font(.caption)
                 Spacer()
-                Button("Quit") { NSApplication.shared.terminate(nil) }
+                Button(manager.isQuitting ? "Stopping servers…" : "Quit") { NSApplication.shared.terminate(nil) }
+                    .disabled(manager.isQuitting)
                     .buttonStyle(.plain)
                     .font(.caption)
                     .foregroundStyle(.secondary)
