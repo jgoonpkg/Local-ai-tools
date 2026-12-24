@@ -35,6 +35,26 @@ class TestStackCLI(unittest.TestCase):
         self.assertIn("42", specs[0].cmd)
         self.assertIn("--embeddings", specs[2].cmd)
 
+    def test_empty_kv_bits_and_reranker_router(self):
+        cfg = stack.default_config()
+        cfg["kv_bits"] = ""
+        cfg["router"]["model"] = "/m/reranker-qwen3-4b"
+        _, specs = stack.plan_processes("Darwin", "arm64", cfg, python_exe="/py")
+        self.assertNotIn("--kv-bits", specs[0].cmd)
+        self.assertIn("--reranker-model", specs[1].cmd)
+        self.assertNotIn("--model", specs[1].cmd)
+        _, specs = stack.plan_processes("Darwin", "arm64", stack.default_config(), python_exe="/py")
+        self.assertIn("--kv-bits", specs[0].cmd)
+        self.assertIn("--model", specs[1].cmd)
+
+    def test_extra_models_get_their_own_process(self):
+        cfg = stack.default_config()
+        cfg["extra"] = [{"label": "Reranker", "model": "/m/r", "port": 8083}]
+        for os_name, arch in (("Darwin", "arm64"), ("Linux", "x86_64")):
+            _, specs = stack.plan_processes(os_name, arch, cfg, python_exe="/py")
+            self.assertEqual((specs[-1].name, specs[-1].port), ("extra-8083", 8083))
+            self.assertIn("/m/r", specs[-1].cmd)
+
     def test_external_spawns_nothing(self):
         cfg = stack.default_config()
         cfg["backend"] = "external"
@@ -55,7 +75,7 @@ class TestStackCLI(unittest.TestCase):
             def do_GET(self):
                 self.send_response(Handler.code)
                 self.end_headers()
-            def log_message(self, *args): pass
+            def log_message(self, format, *args): pass
 
         srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
         port = srv.server_address[1]
@@ -85,7 +105,7 @@ class TestStackCLI(unittest.TestCase):
             self.addCleanup(proc.kill)
             pid_path = Path(d) / "server.pid"
             pid_path.write_text(f"{proc.pid}\n")
-            os.utime(pid_path, (time.time() - 3600,) * 2)  # file older than the process
+            os.utime(pid_path, (time.time() - 3600, time.time() - 3600))  # file older than the process
             self.assertIn("stale", stack.stop_name("server", Path(d)))
             self.assertIsNone(proc.poll())
             self.assertFalse(pid_path.exists())
