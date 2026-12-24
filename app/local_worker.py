@@ -50,7 +50,7 @@ def resolve_model(cli_model: str | None = None, stack_path: str = STACK_PATH) ->
     if cli_model or os.environ.get("LOCAL_WORKER_MODEL"):
         return cli_model or os.environ["LOCAL_WORKER_MODEL"]
     try:
-        return json.loads(Path(stack_path).expanduser().read_text())["main"]["model"]
+        return str(Path(json.loads(Path(stack_path).expanduser().read_text())["main"]["model"]).expanduser())
     except (OSError, ValueError, KeyError, TypeError):
         return str(APP_DIR.parent / "models/main-lm")
 

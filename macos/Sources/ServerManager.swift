@@ -144,6 +144,11 @@ public final class ServerManager: ObservableObject {
 
     public init() {
         loadStackConfigIfPresent()
+        // Known before the first health check answers, so auto-start can't launch a second copy.
+        if isPidAlive("server") { mainStatus = .loading }
+        if isPidAlive("router") { routerStatus = .loading }
+        if isPidAlive("embedder") { embedderStatus = .loading }
+        for extra in extras where isPidAlive(extra.processName) { extraStatus[extra.id] = .loading }
         refreshStatus()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             self?.refreshStatus()
@@ -352,7 +357,7 @@ public final class ServerManager: ObservableObject {
 
     public func clearCurrentLog() {
         let path = logFile(selectedLogTab)
-        try? "".write(toFile: path, atomically: true, encoding: .utf8)
+        truncate(path, 0)  // in place: replacing the file would cut off the server still writing to it
         refreshLogTail()
         statusMessage = "Cleared \(selectedLogTab).log"
     }
@@ -507,8 +512,10 @@ public final class ServerManager: ObservableObject {
     func spawnServer(name: String, python: String, args: [String], env: [String: String]) -> Bool {
         let logPath = logFile(name)
         rotateLogIfNeeded(logPath)
-        FileManager.default.createFile(atPath: logPath, contents: nil)
-        guard let handle = FileHandle(forWritingAtPath: logPath) else { return false }
+        // Append, so a cleared log restarts at the top and a crash stays readable after a restart.
+        let descriptor = open(logPath, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o644)
+        guard descriptor >= 0 else { statusMessage = "Cannot write \(logPath)"; return false }
+        let handle = FileHandle(fileDescriptor: descriptor)
         defer { try? handle.close() }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: python)
