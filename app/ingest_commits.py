@@ -31,6 +31,7 @@ def main():
                 continue
             content = f"{subject}\n\n{body}".strip()
             blob = memory_cli.get_embedding(content)
+            memory_cli.check_model(conn, blob)
             cur = conn.execute(
                 "INSERT INTO documents(source, category, content) VALUES (?, ?, ?)",
                 (source, "commit", content),

@@ -1,0 +1,11 @@
+disabled_rules:
+  - line_length
+  - identifier_name
+  - file_length
+  - type_body_length
+  - function_body_length
+  - function_parameter_count
+  - cyclomatic_complexity
+  - statement_position
+  # Lossy String(decoding:) is wanted for log tails.
+  - optional_data_string_conversion
