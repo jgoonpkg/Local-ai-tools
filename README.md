@@ -5,21 +5,28 @@ A lightweight, zero-Docker local AI toolkit and MCP server (`local-ai-tools`) fo
 > *Designed and built with AI assistance.*
 
 ## What's Included
-- **MCP Server (`app/mcp_server.py`):** Tools for `sqlite-vec` memory (`save_memory`, `search_memory`, `list_memories`, `delete_memory`), grounded Q&A over saved notes (`ask`), a `trafilatura` Markdown fetcher (`fetch_clean_page`) and a `pypdf` PDF reader (`read_pdf`), plus MCP resources and a prompt template. There is no web search tool.
+- **MCP Server (`app/mcp_server.py`):** Tools for `sqlite-vec` memory (`save_memory`, `search_memory`, `list_memories`, `delete_memory`), a `trafilatura` Markdown fetcher (`fetch_clean_page`) and a `pypdf` PDF reader (`read_pdf`), plus MCP resources. There is no web search tool.
 - **Safety and upkeep:** MLX servers are started through `app/mlx_server.py`, which refuses requests from web browsers. After changing the embedder, run `.venv/bin/python app/memory_cli.py reindex` to rebuild saved memories.
 - **Standalone CLI Tools (`app/`):** Plain Python scripts (`memory_cli.py`, `web_tool.py`, `doc_tool.py`, `ingest_commits.py`) you can run directly or wrap in any agent harness.
 - **Stack Manager (`app/stack.py`):** `start`, `stop`, `restart`, `status`, `doctor` and client-config (`opencode`) actions for the main (8080), router (8081) and embedder (8082) servers, using MLX on Apple Silicon, `llama.cpp` elsewhere, or an external server. Settings live in `~/.config/local-ai/stack.json`.
 - **Helper Scripts (`bin/`):** `start-ai`, `stop-ai` and `check-ai` wrap the stack manager, and `local-ai-tui` opens a terminal UI. `ai-context` (macOS) and `clean-chats` are optional helpers for one specific coding client.
-- **Menu Bar App (`macos/`):** A macOS front end for the stack; build it with `bash macos/build_app.sh`.
+- **Picture jobs (`app/jobs_server.py`):** Lets other apps on this Mac use the picture model set up in the menu bar app, at `http://127.0.0.1:8084/v1/images/generations`. The model is loaded only while there is work.
+- **Menu Bar App (`macos/`):** A macOS front end for the stack; build it with `bash macos/build_app.sh`. Its Models page shows which models fit your Mac, downloads them, and can make pictures, transcribe recordings, read text aloud and get text out of scans.
 
 ## Download the Menu Bar App
-Get `LocalAI-macOS.dmg` from the [latest release](https://github.com/jgoonpkg/Local-ai-tools/releases/latest) and drag **LocalAI** into Applications (Apple Silicon, macOS 26+).
+You need an Apple Silicon Mac (M1 or newer) with macOS 26 or newer. You don't need Terminal.
 
-The app only controls the servers; it does not include them. Clone this repository to `~/local-ai`, follow the Quick Start below and put your models in `~/local-ai/models/` (or change the paths in the app's settings).
+1. Get `LocalAI-macOS.dmg` from the [latest release](https://github.com/jgoonpkg/Local-ai-tools/releases/latest), open it and drag **LocalAI** into Applications.
+2. Open it. macOS blocks it the first time because the app is not notarized. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+3. Click **Set Up** next to the model marked **Best for this Mac**.
 
-The app is not notarized, so macOS blocks it the first time. Open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+The first Set Up also installs what models need to run (about 1 GB, in `~/local-ai`), using a bundled copy of [uv](https://github.com/astral-sh/uv). If it is interrupted, click **Set Up** again to continue. Afterwards the app lives in the menu bar; open it again to get its window back.
 
-## Quick Start
+To remove everything, quit the app, then delete it and the `~/local-ai` folder. That folder also holds your models and saved notes.
+
+## Quick Start for Developers
+This sets up the MCP server, memory and command-line tools, which the app does not install. Clone this repository to `~/local-ai` before using the app, then:
+
 1. Create a Python 3.12 virtualenv and install dependencies (`mlx-vlm` is installed only on Apple Silicon):
 
    ```bash

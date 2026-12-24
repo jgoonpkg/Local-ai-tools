@@ -1,12 +1,8 @@
-import http.client
 import json
 import os
-import re
 import socket
 import sqlite3
 import sys
-import urllib.error
-import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 from mcp.server.mcpserver import MCPServer
@@ -23,8 +19,6 @@ from doc_tool import read_pdf as _read_pdf
 mcp = MCPServer("local-ai-tools")
 
 NEAR_DUPLICATE_DISTANCE = 0.45
-# An answer that opens with "the sources do not ..." is an abstention.
-ABSTAIN_RE = re.compile(r"(no[,.]\s+)?(the\s+)?(provided\s+|given\s+)?sources?\s+(do(es)?\s+not|don't|doesn't)\s", re.I)
 
 
 def tool(fn):
@@ -240,78 +234,6 @@ def stack_status_resource() -> str:
     except ToolError as exc:
         result["db_error"] = str(exc)
     return _compact(result)
-
-
-@mcp.prompt()
-def second_opinion(question: str) -> str:
-    """Answer a question and compare with Apple's on-device fm CLI."""
-    return (
-        f"Answer this question yourself first, then run `fm respond` via bash to get a "
-        f"second opinion from Apple's on-device model and highlight any differences:\n\n{question}"
-    )
-
-def _main_model_and_port() -> tuple[str, int]:
-    cfg_path = Path(os.environ.get("LOCAL_AI_CONFIG", "~/.config/local-ai/stack.json")).expanduser()
-    default_model = str(APP_DIR.parent / "models/main-lm")
-    if cfg_path.exists():
-        try:
-            cfg = json.loads(cfg_path.read_text())
-            main_cfg = cfg.get("main", {})
-            return str(Path(main_cfg.get("model", default_model)).expanduser()), int(main_cfg.get("port", 8080))
-        except Exception:
-            pass
-    return default_model, 8080
-
-
-@tool
-def ask(question: str, k: int = 5, max_tokens: int = 512, category: str | None = None) -> str:
-    """Have the local model answer from saved memories only (not knowledge-mapper documents), citing memory ids. Commits are skipped unless category="commit" or "all". If you only need the raw notes, call search_memory instead."""
-    if not question.strip():
-        raise ToolError("question is empty")
-    _check_range("k", k, 1, 20)
-    _check_range("max_tokens", max_tokens, 1, 4096)
-    where, params = memory_cli.scope(category, None, True)
-    with _db() as conn:
-        if not conn.execute(f"SELECT COUNT(*) FROM documents d {where}", params).fetchone()[0]:
-            raise ToolError("no saved memories in scope; save_memory first or pass category=\"all\"")
-        rows = memory_cli.nearest(conn, _embed(question, query=True), k, where, params, question)
-
-    model_id, port = _main_model_and_port()
-    context = "\n\n".join(f"[#{r[0]}] ({r[1]}) {r[3]}" for r in rows)
-    payload = {
-        "model": model_id,
-        "messages": [
-            {"role": "system", "content": "Answer briefly, using only the sources. Cite the source id, like [#12], after each claim it supports. If the sources do not contain the answer, say so in one sentence without citing any source id."},
-            {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"},
-        ],
-        "max_tokens": max_tokens,
-    }
-    req = urllib.request.Request(
-        f"http://127.0.0.1:{port}/v1/chat/completions",
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            message = json.loads(resp.read())["choices"][0]["message"]
-    except urllib.error.HTTPError as exc:
-        raise ToolError(f"main model on :{port} returned HTTP {exc.code}; it may still be loading, retry shortly") from exc
-    except TimeoutError as exc:
-        raise ToolError(f"main model on :{port} timed out; retry or lower k/max_tokens") from exc
-    except (OSError, http.client.HTTPException) as exc:
-        raise ToolError(f"main model offline on :{port}; {memory_cli.START_HINT}. search_memory works with the embedder alone") from exc
-    except (ValueError, KeyError, IndexError, TypeError) as exc:
-        raise ToolError(f"main model on :{port} sent an unexpected response: {exc!r}") from exc
-
-    answer = (message.get("content") or "").strip()
-    if not answer:
-        raise ToolError("main model returned no answer (its token budget may have gone to reasoning); raise max_tokens")
-    if ABSTAIN_RE.match(answer):
-        # shortcut: also drops citations from a partial answer that opens this way; revisit if that shows up.
-        answer = re.sub(r"\s*\[#\d+(?:\s*,\s*#\d+)*\]|\s*#\d+", "", answer)
-    cited = [r[0] for r in rows if re.search(rf"#{r[0]}(?!\d)", answer)]
-    label, ids = ("sources", cited) if cited else ("retrieved, none cited", [r[0] for r in rows])
-    return f"{answer}\n{label}: {', '.join(f'#{i}' for i in ids)}"
 
 
 if __name__ == "__main__":

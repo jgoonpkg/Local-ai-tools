@@ -32,14 +32,10 @@ def vector(text: str) -> list[float]:
 
 class FakeModel(http.server.BaseHTTPRequestHandler):
     status = 200
-    answer = "Tabs are preferred [#1]."
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path.endswith("/embeddings"):
-            reply = {"data": [{"embedding": vector(body["input"])}]}
-        else:
-            reply = {"choices": [{"message": {"content": FakeModel.answer}}]}
+        reply = {"data": [{"embedding": vector(body["input"])}]}
         self.send_response(FakeModel.status)
         self.end_headers()
         self.wfile.write(json.dumps(reply).encode())
@@ -74,7 +70,6 @@ class MemoryTests(unittest.TestCase):
         patches = [
             mock.patch.object(memory_cli, "DB_PATH", self.db),
             mock.patch.object(memory_cli, "EMBED_URL", f"http://127.0.0.1:{self.port}/v1/embeddings"),
-            mock.patch.object(server, "_main_model_and_port", lambda: ("fake", self.port)),
         ]
         for p in patches:
             p.start()
@@ -172,8 +167,7 @@ class MemoryTests(unittest.TestCase):
     def test_bad_input(self):
         for call in (lambda: server.save_memory("  "), lambda: server.search_memory(""),
                      lambda: server.search_memory("x", k=0), lambda: server.save_memory("x", id=99),
-                     lambda: server.delete_memory(99), lambda: server.ask("  "),
-                     lambda: server.ask("anything")):  # empty database
+                     lambda: server.delete_memory(99)):
             with self.assertRaises(ToolError):
                 call()
 
@@ -189,30 +183,10 @@ class MemoryTests(unittest.TestCase):
     def test_embedder_offline(self):
         self.save("kept")
         with mock.patch.object(memory_cli, "EMBED_URL", f"http://127.0.0.1:{closed_port()}/v1/embeddings"):
-            for call in (lambda: server.save_memory("x"), lambda: server.search_memory("x"),
-                         lambda: server.ask("x")):
+            for call in (lambda: server.save_memory("x"), lambda: server.search_memory("x")):
                 with self.assertRaisesRegex(ToolError, "embedder offline.*start-ai"):
                     call()
             self.assertIn("kept", server.list_memories())
-
-    def test_ask_cites_ids_and_reports_model_offline(self):
-        mid = self.save("I prefer tabs")["id"]
-        self.save("unrelated")
-        with mock.patch.object(FakeModel, "answer", f"Tabs [#{mid}]."):
-            self.assertTrue(server.ask("indentation?").endswith(f"\nsources: #{mid}"))
-        with mock.patch.object(FakeModel, "answer", "No idea."):
-            self.assertIn("retrieved, none cited:", server.ask("indentation?"))
-        with mock.patch.object(server, "_main_model_and_port", lambda: ("fake", closed_port())):
-            with self.assertRaisesRegex(ToolError, "main model offline.*start-ai"):
-                server.ask("indentation?")
-
-    def test_abstention_drops_stray_citations(self):
-        mid = self.save("I prefer tabs")["id"]
-        stray = f"No, the sources do not contain that; verify.sh is mentioned [#{mid}]."
-        with mock.patch.object(FakeModel, "answer", stray):
-            self.assertEqual(server.ask("tests?"),
-                             "No, the sources do not contain that; verify.sh is mentioned."
-                             f"\nretrieved, none cited: #{mid}")
 
     def test_missing_database_is_not_created(self):
         missing = str(Path(self.dir.name) / "nope.db")

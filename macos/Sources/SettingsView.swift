@@ -1,13 +1,17 @@
 import SwiftUI
 
-private enum Pane: String, CaseIterable, Identifiable {
-    case general = "General", runtime = "Runtime", main = "Main Model"
+enum Pane: String, CaseIterable, Identifiable {
+    case general = "General", models = "Models", runtime = "Runtime", main = "Main Model"
     case router = "Router", embedder = "Embedder", extra = "Other Models", logs = "Logs"
+
+    static let simple: [Pane] = [.models, .general, .logs]
+    static let advanced: [Pane] = [.main, .embedder, .router, .extra, .runtime]
 
     var id: Self { self }
     var icon: String {
         switch self {
         case .general: "gearshape"
+        case .models: "sparkles"
         case .runtime: "terminal"
         case .main: "cpu"
         case .router: "arrow.triangle.branch"
@@ -20,44 +24,55 @@ private enum Pane: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @ObservedObject var manager: ServerManager
-    @State private var pane: Pane = .general
+    @AppStorage("lai_ui_pane") private var pane = Pane.models
+    @AppStorage("lai_ui_theme") private var theme = Theme.glass
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         NavigationSplitView {
-            List(Pane.allCases, selection: $pane) { item in
-                Label(item.rawValue, systemImage: item.icon)
+            List(selection: $pane) {
+                ForEach(Pane.simple) { Label($0.rawValue, systemImage: $0.icon) }
+                Section("Advanced") {
+                    ForEach(Pane.advanced) { Label($0.rawValue, systemImage: $0.icon) }
+                }
             }
             .navigationSplitViewColumnWidth(min: 160, ideal: 180)
         } detail: {
             detail
                 .navigationTitle(pane.rawValue)
                 .toolbar { toolbar }
+                .toolbar(removing: .title)  // scrolled content would run through it
         }
         .frame(minWidth: 760, minHeight: 520)
+        .tint(theme.palette?.main)
     }
 
     @ViewBuilder private var detail: some View {
         if pane == .logs {
             LogsView(manager: manager)
+        } else if pane == .models {
+            ModelPickerPane(manager: manager)
         } else {
             Form {
                 switch pane {
                 case .general: general
+                case .models, .logs: EmptyView()
                 case .runtime: runtime
                 case .main: mainModel
                 case .router: router
                 case .embedder: embedder
                 case .extra: ExtraModelsPane(manager: manager)
-                case .logs: EmptyView()
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
             .scrollEdgeEffectStyle(.soft, for: .top)
         }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarSpacer(.flexible)
+
         ToolbarItem {
             HStack(spacing: 6) {
                 statusDot("Main Model", manager.mainStatus)
@@ -78,18 +93,13 @@ struct SettingsView: View {
 
         ToolbarSpacer(.fixed)
 
-        ToolbarItemGroup {
-            Button("Start All", systemImage: "play.fill") { manager.startStack() }
-                .help("Start all enabled servers")
-            Button("Stop All", systemImage: "stop.fill") { manager.stopStack() }
-                .help("Stop all servers")
-        }
-
-        ToolbarSpacer(.fixed)
-
         ToolbarItem {
-            Button("Refresh", systemImage: "arrow.clockwise") { manager.refreshStatus() }
-                .help("Refresh server status")
+            let off = manager.overallStatus == .offline
+            Button(off ? "Start All" : "Stop All", systemImage: off ? "power" : "stop.fill") {
+                if off { manager.startStack() } else { manager.stopStack() }
+            }
+            .help(off ? "Start all enabled servers" : "Stop all servers")
+            .disabled(manager.isQuitting)
         }
     }
 
@@ -125,6 +135,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        ThemeSection()
         Section("Lifecycle") {
             Toggle("Auto-start on launch", isOn: $manager.autoStartOnLaunch)
             Toggle("Stop servers on quit", isOn: $manager.stopOnQuit)
