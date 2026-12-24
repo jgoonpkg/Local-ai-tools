@@ -6,10 +6,9 @@ import textwrap
 import unittest
 from pathlib import Path
 
-import httpx
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 try:
+    import httpx
     import jobs_server
 except ImportError as error:  # its libraries come with mlx-vlm, which only installs on Apple Silicon
     raise unittest.SkipTest(str(error)) from error
