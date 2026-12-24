@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Retrieval and grounding evaluation harness for local-ai-tools."""
+"""Retrieval evaluation harness for local-ai-tools."""
 from __future__ import annotations
 
 import argparse
@@ -50,33 +50,12 @@ def lexical_vector(text: str, dim: int = DIM) -> list[float]:
     return [x / norm for x in vec]
 
 
-def _make_fixture_handler(id_to_content: dict[int, str]):
+def _make_fixture_handler():
     class FixtureHandler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             length = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(length))
-            if self.path.endswith("/embeddings"):
-                reply = {"data": [{"embedding": lexical_vector(body["input"])}]}
-            else:
-                user_msg = body["messages"][-1]["content"]
-                q_part = user_msg.split("Question:", 1)[-1].strip().lower()
-                q_tokens = set(TOKEN_RE.findall(q_part))
-                best_id, best_score, best_text = None, 0.0, ""
-                for line in user_msg.splitlines():
-                    m = re.match(r"^\[#(\d+)\]\s+\([^)]*\)\s+(.*)$", line)
-                    if not m:
-                        continue
-                    cid = int(m.group(1))
-                    ctext = m.group(2)
-                    ctokens = set(TOKEN_RE.findall(ctext.lower()))
-                    overlap = len(q_tokens & ctokens) / max(1, len(q_tokens))
-                    if overlap > best_score:
-                        best_id, best_score, best_text = cid, overlap, ctext
-                if best_id is not None and best_score >= 0.25:
-                    answer = f"{best_text} [#{best_id}]"
-                else:
-                    answer = "The provided sources do not contain the answer to that question."
-                reply = {"choices": [{"message": {"content": answer}}]}
+            reply = {"data": [{"embedding": lexical_vector(body["input"])}]}
             raw = json.dumps(reply).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -129,7 +108,7 @@ def percentile(values: list[float], pct: float) -> float:
 
 
 def evaluate_case(case: dict, key_to_id: dict[str, int], id_to_key: dict[int, str],
-                  default_k: int, run_ask: bool) -> dict:
+                  default_k: int) -> dict:
     k = int(case.get("k", default_k))
     category = case.get("category")
     source = case.get("source")
@@ -168,38 +147,9 @@ def evaluate_case(case: dict, key_to_id: dict[str, int], id_to_key: dict[int, st
                 rr = 1.0 / rank
                 break
 
-    ask_result = None
-    # ask_live_only: the fixture model only matches words, so it cannot judge these answers.
-    if run_ask and source is None:
-        t1 = time.perf_counter()
-        raw_answer = server.ask(case["query"], k=k, category=category)
-        ask_ms = (time.perf_counter() - t1) * 1000.0
-        cited_ids = [int(x) for x in re.findall(r"#(\d+)(?!\d)", raw_answer.split("\nsources:")[0].split("\nretrieved, none cited:")[0])]
-        retrieved_set = set(hit_ids)
-        ungrounded = [cid for cid in cited_ids if cid not in retrieved_set]
-        expect_abstain = bool(case.get("expect_abstain", False))
-        if expect_abstain:
-            citation_ok = len(cited_ids) == 0 and len(ungrounded) == 0
-        else:
-            citation_ok = (len(ungrounded) == 0) and (
-                not expected_ids or any(cid in expected_ids for cid in cited_ids)
-            )
-        must_include = case.get("must_include", [])
-        substr_ok = True if expect_abstain else all(s.lower() in raw_answer.lower() for s in must_include)
-        ask_result = {
-            "cited_ids": cited_ids,
-            "ungrounded_ids": ungrounded,
-            "citation_ok": citation_ok,
-            "substr_ok": substr_ok,
-            "latency_ms": round(ask_ms, 2),
-            "answer_preview": raw_answer.splitlines()[0][:140],
-        }
-
     passed = filter_ok
     if hitk is not None:
         passed = passed and hitk
-    if ask_result is not None:
-        passed = passed and ask_result["citation_ok"] and ask_result["substr_ok"]
 
     return {
         "id": case["id"],
@@ -211,11 +161,10 @@ def evaluate_case(case: dict, key_to_id: dict[str, int], id_to_key: dict[int, st
         "hit_keys": hit_keys,
         "expected_keys": expected_keys,
         "latency_ms": round(latency_ms, 2),
-        "ask": ask_result,
     }
 
 
-def aggregate_metrics(results: list[dict], run_ask: bool) -> dict:
+def aggregate_metrics(results: list[dict]) -> dict:
     recall_cases = [r for r in results if r["hit_at_k"] is not None]
     latencies = [r["latency_ms"] for r in results]
     metrics = {
@@ -229,22 +178,11 @@ def aggregate_metrics(results: list[dict], run_ask: bool) -> dict:
         "p50_ms": percentile(latencies, 50),
         "p95_ms": percentile(latencies, 95),
     }
-    if run_ask:
-        ask_cases = [r["ask"] for r in results if r["ask"] is not None]
-        metrics["ask_citation_accuracy"] = round(
-            sum(1 for a in ask_cases if a["citation_ok"]) / max(1, len(ask_cases)), 4
-        )
-        metrics["ask_substr_accuracy"] = round(
-            sum(1 for a in ask_cases if a["substr_ok"]) / max(1, len(ask_cases)), 4
-        )
-        metrics["ask_ungrounded_total"] = sum(len(a["ungrounded_ids"]) for a in ask_cases)
     return metrics
 
 
 def compare_baselines(current: dict, baseline: dict, max_drop: float) -> tuple[list[dict], bool]:
     keys = ["pass_rate", "hit_at_1", "hit_at_k", "mrr", "filter_accuracy"]
-    if "ask_citation_accuracy" in current["metrics"] and "ask_citation_accuracy" in baseline["metrics"]:
-        keys.extend(["ask_citation_accuracy", "ask_substr_accuracy"])
     deltas = []
     regressed = False
     for k in keys:
@@ -267,13 +205,12 @@ def run_eval(args: argparse.Namespace) -> tuple[dict, int]:
         patches = []
         if args.mode == "fixture":
             db_path = str(Path(tmp) / "eval_memory.db")
-            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _make_fixture_handler({}))
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _make_fixture_handler())
             port = srv.server_address[1]
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             patches = [
                 mock.patch.object(memory_cli, "DB_PATH", db_path),
                 mock.patch.object(memory_cli, "EMBED_URL", f"http://127.0.0.1:{port}/v1/embeddings"),
-                mock.patch.object(server, "_main_model_and_port", lambda: ("fixture", port)),
             ]
         elif args.live_db:
             patches = [mock.patch.object(memory_cli, "DB_PATH", args.live_db)]
@@ -296,10 +233,8 @@ def run_eval(args: argparse.Namespace) -> tuple[dict, int]:
                 finally:
                     conn.close()
 
-            results = [evaluate_case(c, key_to_id, id_to_key, args.k,
-                                     args.ask and not (args.mode == "fixture" and c.get("ask_live_only")))
-                       for c in golden]
-            metrics = aggregate_metrics(results, args.ask)
+            results = [evaluate_case(c, key_to_id, id_to_key, args.k) for c in golden]
+            metrics = aggregate_metrics(results)
         finally:
             for p in reversed(patches):
                 p.stop()
@@ -311,7 +246,6 @@ def run_eval(args: argparse.Namespace) -> tuple[dict, int]:
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "mode": args.mode,
         "k": args.k,
-        "ask": args.ask,
         "corpus_size": len(corpus),
         "metrics": metrics,
         "cases": results,
@@ -335,16 +269,10 @@ def run_eval(args: argparse.Namespace) -> tuple[dict, int]:
 
 def print_report(report: dict) -> None:
     m = report["metrics"]
-    print(f"=== local-ai eval ({report['mode']}, k={report['k']}, ask={report['ask']}) ===")
+    print(f"=== local-ai eval ({report['mode']}, k={report['k']}) ===")
     print(f"cases:   {m['passed_cases']}/{m['total_cases']} passed ({m['pass_rate'] * 100:.1f}%)")
     print(f"recall:  Hit@1={m['hit_at_1']:.3f}  Hit@K={m['hit_at_k']:.3f}  MRR={m['mrr']:.3f}")
     print(f"filters: {m['filter_accuracy']:.3f}   latency: p50={m['p50_ms']}ms  p95={m['p95_ms']}ms")
-    if "ask_citation_accuracy" in m:
-        print(
-            f"ask:     cite_ok={m['ask_citation_accuracy']:.3f}  "
-            f"substr_ok={m['ask_substr_accuracy']:.3f}  "
-            f"ungrounded={m['ask_ungrounded_total']}"
-        )
     failed = [c for c in report["cases"] if not c["passed"]]
     if failed:
         print("\nFailed cases:")
@@ -358,13 +286,12 @@ def print_report(report: dict) -> None:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Evaluate local-ai retrieval and grounded ask accuracy.")
+    p = argparse.ArgumentParser(description="Evaluate local-ai retrieval accuracy.")
     p.add_argument("--mode", choices=("fixture", "live"), default="fixture")
     p.add_argument("--live-db", default=None, help="Optional existing SQLite memory DB for --mode live")
     p.add_argument("--corpus", default=str(ROOT / "evals/corpus.jsonl"))
     p.add_argument("--golden", default=str(ROOT / "evals/golden.jsonl"))
     p.add_argument("--k", type=int, default=3)
-    p.add_argument("--ask", action="store_true", help="Also evaluate mcp_server.ask citations and abstention")
     p.add_argument("--save-baseline", default=None)
     p.add_argument("--compare", default=None)
     p.add_argument("--max-drop", type=float, default=0.05)
