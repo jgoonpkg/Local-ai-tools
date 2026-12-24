@@ -59,6 +59,10 @@ enum JobOutput {
     private var stopped = false
     private var base = ""
 
+    func clear(_ job: Job) {
+        outputs[job] = nil
+    }
+
     func stop() {
         stopped = true
         manager.stopServer(name: "tools")
@@ -419,6 +423,7 @@ struct JobPanel: View {
             HStack {
                 CopyButton(title: "Copy", text: { words }).buttonStyle(.glass).buttonBorderShape(.capsule)
                 saveButton(Data(words.utf8), "Text.txt", .plainText)
+                clearButton
             }
         case .image(let data):
             if let image = NSImage(data: data) {
@@ -427,13 +432,27 @@ struct JobPanel: View {
                     .clipShape(.rect(cornerRadius: 14))
                     .accessibilityLabel("The picture you described")
             }
-            saveButton(data, "Picture.png", .png)
+            HStack {
+                saveButton(data, "Picture.png", .png)
+                clearButton
+            }
         case .audio(let data):
             HStack {
                 Button("Play", systemImage: "play.fill") { play(data) }.buttonStyle(.glass).buttonBorderShape(.capsule)
                 saveButton(data, "Speech.wav", .wav)
+                clearButton
             }
         }
+    }
+
+    private var clearButton: some View {
+        Button("Clear") {
+            player?.stop()
+            runner.clear(job)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.capsule)
+        .help("Remove this result. Anything you saved stays.")
     }
 
     private func saveButton(_ data: Data, _ name: String, _ type: UTType) -> some View {

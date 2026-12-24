@@ -99,6 +99,7 @@ final class ModelSetup: ObservableObject {
     @Published private(set) var progress: Double?
     @Published private(set) var message = ""
     @Published private(set) var installed: [String: String] = [:]  // repo: folder
+    @Published private(set) var unfinished: [String: String] = [:]  // repo: folder of a stopped download
 
     private let manager = ServerManager.shared
     private var download: Process?
@@ -117,6 +118,10 @@ final class ModelSetup: ObservableObject {
             if found[model.repo] == nil || isMain(folder.path) { found[model.repo] = folder.path }
         }
         installed = found
+        unfinished = Dictionary(uniqueKeysWithValues: CatalogModel.all.compactMap { model in
+            let partial = modelsDir.appendingPathComponent(model.folder + ".partial").path
+            return files.fileExists(atPath: partial) ? (model.repo, partial) : nil
+        })
     }
 
     func folder(for job: Job) -> String? {
@@ -129,9 +134,7 @@ final class ModelSetup: ObservableObject {
         return CatalogModel.all.first { $0.repo == repo }?.name ?? (manager.mainModel as NSString).lastPathComponent
     }
 
-    func isMain(_ folder: String) -> Bool {
-        URL(fileURLWithPath: folder).resolvingSymlinksInPath() == URL(fileURLWithPath: manager.expand(manager.mainModel)).resolvingSymlinksInPath()
-    }
+    func isMain(_ folder: String) -> Bool { real(folder) == real(manager.mainModel) }
 
     /// Image and voice models keep some weights in subfolders. Other revisions differ by a few bytes of metadata.
     private static func holds(_ folder: URL, _ model: CatalogModel) -> Bool {
@@ -161,6 +164,49 @@ final class ModelSetup: ObservableObject {
         } catch {
             message = cancelled ? "Download stopped. Set up again to continue where it left off." : error.localizedDescription
         }
+    }
+
+    /// The folder that removing this model would move to the Trash. Nil while the router, embedder or another extra server uses it.
+    func removable(_ model: CatalogModel) -> String? {
+        guard let path = installed[model.repo] ?? unfinished[model.repo] else { return nil }
+        // A link is followed, because removing only the link would free nothing. A folder kept elsewhere is left alone.
+        let folder = real(path)
+        guard (folder as NSString).deletingLastPathComponent == real(modelsDir.path) else { return nil }
+        let used = [manager.routerModel, manager.embedModel] + manager.extras.map(\.model)
+        return used.contains { real($0) == folder } ? nil : folder
+    }
+
+    /// Compared as text: two URLs for one folder can differ by a trailing slash.
+    private func real(_ path: String) -> String {
+        URL(fileURLWithPath: manager.expand(path)).resolvingSymlinksInPath().path
+    }
+
+    /// The model in use is stopped first, and another chat model on this Mac takes its place.
+    @MainActor func remove(_ model: CatalogModel) {
+        rescan()
+        guard busy == nil, JobRunner.shared.running == nil, let folder = removable(model) else { return }
+        let wasMain = isMain(folder), wasRunning = manager.isServerAlive
+        if model.job == .images { manager.stopServer(name: "jobs", sync: true) }
+        if wasMain { stopMain() }
+        do {
+            try FileManager.default.trashItem(at: URL(fileURLWithPath: folder), resultingItemURL: nil)
+            rescan()
+            message = "\(model.name) is in the Trash. Empty the Trash to free the space."
+            if wasMain {
+                let next = CatalogModel.all.first { $0.job == .chat && installed[$0.repo] != nil && Hardware.current.fit($0) != .tooBig }
+                if let next, let path = installed[next.repo] {
+                    manager.mainModel = path
+                    if wasRunning { manager.startMain() }
+                    message += " \(next.name) is now your main model."
+                } else {
+                    message += " You have no chat model now. Set one up below."
+                }
+            }
+        } catch {
+            message = "Couldn't move \(folder) to the Trash: \(error.localizedDescription)"
+            if wasMain, wasRunning { manager.startMain() }
+        }
+        if model.job == .images { manager.startJobs() }
     }
 
     func clearMessage() {
@@ -249,10 +295,14 @@ final class ModelSetup: ObservableObject {
     }
 
     @MainActor private func restart(with path: String) {
-        manager.stopServer(name: "server", sync: true)
-        manager.mainStatus = .offline
+        stopMain()
         manager.mainModel = path
         manager.startMain()
+    }
+
+    @MainActor private func stopMain() {
+        manager.stopServer(name: "server", sync: true)
+        manager.mainStatus = .offline
     }
 
     /// Asks for a short answer until the model has loaded, and returns its speed, or 0 if the server doesn't report one.
@@ -294,6 +344,8 @@ struct ModelPickerPane: View {
     @ObservedObject var manager: ServerManager
     @ObservedObject private var setup = ModelSetup.shared
     @State private var showTooBig = false
+    @State private var removing: CatalogModel?
+    @ObservedObject private var runner = JobRunner.shared
     @AppStorage("lai_ui_job") private var job = Job.chat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let hardware = Hardware.current
@@ -355,6 +407,14 @@ struct ModelPickerPane: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .animation(reduceMotion ? nil : .smooth, value: setup.busy)
         .onChange(of: job) { setup.clearMessage() }
+        .confirmationDialog("Remove \(removing?.name ?? "this model")?", isPresented: .init { removing != nil } set: { if !$0 { removing = nil } },
+                            presenting: removing) { model in
+            Button("Move to Trash", role: .destructive) { setup.remove(model) }
+        } message: { model in
+            let inUse = setup.removable(model).map(setup.isMain) ?? false
+            Text((inUse ? "This is the model you're using. It will be stopped first, and other apps that use it, such as OpenCode, will stop working.\n\n" : "")
+                 + "Using it again means downloading \(model.bytes.sizeText), unless you put it back from the Trash.")
+        }
         .onAppear {
             #if DEBUG
             _ = CatalogModel.selfCheck
@@ -431,7 +491,8 @@ struct ModelPickerPane: View {
     }
 
     private func detail(_ model: CatalogModel) -> String {
-        model.note + " · " + (setup.installed[model.repo] == nil ? model.bytes.sizeText : "On this Mac")
+        model.note + " · " + (setup.installed[model.repo] != nil ? "On this Mac"
+            : model.bytes.sizeText + (setup.unfinished[model.repo] != nil ? ", partly downloaded" : ""))
     }
 
     @ViewBuilder private func action(_ model: CatalogModel, prominent: Bool) -> some View {
@@ -453,6 +514,14 @@ struct ModelPickerPane: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
                     .help("Copy the model's folder path for other apps")
+            }
+            if setup.removable(model) != nil {
+                Button("Remove \(model.name)…", systemImage: "trash") { removing = model }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .disabled(setup.busy != nil || runner.running != nil)
+                    .help("Move this model to the Trash")
             }
             if folder != nil, model.job != .chat {
                 Label("Ready", systemImage: "checkmark").foregroundStyle(.secondary)
