@@ -1,0 +1,5 @@
+# Known problems in engine-requirements.txt that don't block a merge. Each one needs a reason and an end date.
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+ignoreUntil = 2027-01-24T00:00:00Z
+reason = "Pillow: dividing by -1 in ImageMath can crash the process. No fixed version exists yet, and neither this app nor its other packages use ImageMath. Update Pillow and delete this entry once a fix is out."
