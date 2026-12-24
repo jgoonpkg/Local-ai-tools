@@ -84,7 +84,7 @@ struct PresetPicker: View {
 
     var body: some View {
         let current = self.current
-        let ids = ["full", "light", "max"] + (manager.hasCustomProfile ? ["custom"] : [])
+        let ids = ["full", "light", "max"]
         let split = current.flatMap { ids.firstIndex(of: $0) } ?? ids.count
         return GlassEffectContainer(spacing: 0) {
             HStack(spacing: 2) {
@@ -101,7 +101,7 @@ struct PresetPicker: View {
 
     /// The preset the live config and server statuses correspond to, if any.
     private var current: String? {
-        let matching = ["full", "light", "max", "custom"].filter(matches)
+        let matching = ["full", "light", "max"].filter(matches)
         return matching.contains(selected) ? selected : matching.first
     }
 
@@ -116,15 +116,7 @@ struct PresetPicker: View {
         case "max":
             return !m.routerEnabled && !m.embedEnabled && m.mainKVSize == "32768" && main
         default:
-            guard let data = UserDefaults.standard.data(forKey: "lai_custom_profile"),
-                  let p = try? JSONDecoder().decode(StackProfile.self, from: data) else { return false }
-            return p.mainModel == m.mainModel && p.mainPort == m.mainPort && p.mainKVSize == m.mainKVSize
-                && p.kvBits == m.kvBits && p.thinkingBudget == m.thinkingBudget && p.apcEnabled == m.apcEnabled
-                && p.mainExtraFlags == m.mainExtraFlags && p.routerEnabled == m.routerEnabled
-                && p.routerModel == m.routerModel && p.routerPort == m.routerPort
-                && p.routerKVSize == m.routerKVSize && p.routerExtraFlags == m.routerExtraFlags
-                && p.embedEnabled == m.embedEnabled && p.embedModel == m.embedModel
-                && p.embedPort == m.embedPort && p.embedExtraFlags == m.embedExtraFlags && p.allowLAN == m.allowLAN
+            return false
         }
     }
 
@@ -139,12 +131,12 @@ struct PresetPicker: View {
     }
 
     private func segment(_ id: String, selected isSelected: Bool, union: String?) -> some View {
-        let title = ["full": "Full", "light": "Light", "max": "Max 32K", "custom": "Custom"][id] ?? id
+        let title = ["full": "Full", "light": "Light", "max": "Max 32K"][id] ?? id
         let accent = Color.accentColor.opacity(reduceTransparency ? 0.6 : 0.35)
         return Button {
             withAnimation(morph) {
                 selected = id
-                if id == "custom" { manager.loadCustomProfile() } else { apply(id) }
+                apply(id)
             }
         } label: {
             Text(title)
@@ -345,6 +337,7 @@ struct MenuBarContentView: View {
             }
 
             PresetPicker(manager: manager)
+            SavedPresetsMenu(manager: manager)
 
             if !manager.statusMessage.isEmpty {
                 Text(manager.statusMessage)
