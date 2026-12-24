@@ -3,11 +3,14 @@ import SwiftUI
 /// The see-through window behind everything: material, plus a faint glow for the glass to bend.
 struct GlassBackdrop: View {
     let status: ServerStatus
+    @AppStorage("lai_ui_theme") private var theme = Theme.glass
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if reduceTransparency {
+        if let palette = theme.palette {
+            ThemeBackdrop(palette: palette)
+        } else if reduceTransparency {
             Color(nsColor: .windowBackgroundColor)
         } else {
             ZStack {

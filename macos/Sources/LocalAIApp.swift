@@ -2,6 +2,19 @@ import AppKit
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    static let showWindow = Notification.Name("LocalAIShowWindow")
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        (UserDefaults.standard.string(forKey: "lai_ui_appearance").flatMap(Appearance.init) ?? .system).apply()
+        if ServerManager.shared.needsSetup { NSApp.activate() }
+    }
+
+    /// Opening the app again while it runs.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        NotificationCenter.default.post(name: Self.showWindow, object: nil)
+        return false
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         ModelSetup.shared.cancelDownload()
         let manager = ServerManager.shared
@@ -26,6 +39,7 @@ struct LocalAIApp: App {
             MenuBarContentView(manager: manager)
         } label: {
             Image(nsImage: menuBarStatusImage)
+                .modifier(OpensOnRequest())
         }
         .menuBarExtraStyle(.window)
 
@@ -35,6 +49,8 @@ struct LocalAIApp: App {
                 .containerBackground(for: .window) { GlassBackdrop(status: manager.overallStatus) }
         }
         .defaultSize(width: 820, height: 640)
+        // The menu bar icon is easy to miss, so a Mac with nothing set up starts with the window.
+        .defaultLaunchBehavior(manager.needsSetup ? .presented : .suppressed)
         .commands {
             CommandGroup(replacing: .appSettings) { SettingsCommand() }
         }
@@ -68,6 +84,18 @@ struct LocalAIApp: App {
     }
 }
 
+/// The menu bar icon is always there, so it can open the window for the app delegate.
+private struct OpensOnRequest: ViewModifier {
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onReceive(NotificationCenter.default.publisher(for: AppDelegate.showWindow)) { _ in
+            NSApp.activate()
+            openWindow(id: "settings")
+        }
+    }
+}
+
 private struct SettingsCommand: View {
     @Environment(\.openWindow) private var openWindow
 
@@ -86,6 +114,7 @@ struct PresetPicker: View {
     static let titles = ["full": "Full", "light": "Light", "max": "Max 32K"]
     // Only a tie-breaker when more than one preset matches the live state.
     @AppStorage("lai_ui_preset") private var selected = ""
+    @AppStorage("lai_ui_theme") private var theme = Theme.glass
     @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -132,7 +161,7 @@ struct PresetPicker: View {
 
     private func segment(_ id: String, selected isSelected: Bool, union: String?) -> some View {
         let title = Self.titles[id] ?? id
-        let accent = Color.accentColor.opacity(reduceTransparency ? 0.6 : 0.35)
+        let accent = theme.accent.opacity(reduceTransparency ? 0.6 : 0.35)
         return Button {
             withAnimation(morph) {
                 selected = id

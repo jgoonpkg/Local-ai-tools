@@ -14,13 +14,19 @@ A lightweight, zero-Docker local AI toolkit and MCP server (`local-ai-tools`) fo
 - **Menu Bar App (`macos/`):** A macOS front end for the stack; build it with `bash macos/build_app.sh`. Its Models page shows which models fit your Mac, downloads them, and can make pictures, transcribe recordings, read text aloud and get text out of scans.
 
 ## Download the Menu Bar App
-Get `LocalAI-macOS.dmg` from the [latest release](https://github.com/jgoonpkg/Local-ai-tools/releases/latest) and drag **LocalAI** into Applications (Apple Silicon, macOS 26+).
+You need an Apple Silicon Mac (M1 or newer) with macOS 26 or newer. You don't need Terminal.
 
-The app only controls the servers; it does not include them. Clone this repository to `~/local-ai`, follow the Quick Start below and put your models in `~/local-ai/models/` (or change the paths in the app's settings).
+1. Get `LocalAI-macOS.dmg` from the [latest release](https://github.com/jgoonpkg/Local-ai-tools/releases/latest), open it and drag **LocalAI** into Applications.
+2. Open it. macOS blocks it the first time because the app is not notarized. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+3. Click **Set Up** next to the model marked **Best for this Mac**.
 
-The app is not notarized, so macOS blocks it the first time. Open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+The first Set Up also installs what models need to run (about 1 GB, in `~/local-ai`), using a bundled copy of [uv](https://github.com/astral-sh/uv). If it is interrupted, click **Set Up** again to continue. Afterwards the app lives in the menu bar; open it again to get its window back.
 
-## Quick Start
+To remove everything, quit the app, then delete it and the `~/local-ai` folder. That folder also holds your models and saved notes.
+
+## Quick Start for Developers
+This sets up the MCP server, memory and command-line tools, which the app does not install. Clone this repository to `~/local-ai` before using the app, then:
+
 1. Create a Python 3.12 virtualenv and install dependencies (`mlx-vlm` is installed only on Apple Silicon):
 
    ```bash

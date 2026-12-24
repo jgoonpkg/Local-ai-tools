@@ -25,6 +25,7 @@ enum Pane: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @ObservedObject var manager: ServerManager
     @AppStorage("lai_ui_pane") private var pane = Pane.models
+    @AppStorage("lai_ui_theme") private var theme = Theme.glass
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
@@ -43,6 +44,7 @@ struct SettingsView: View {
                 .toolbar(removing: .title)  // scrolled content would run through it
         }
         .frame(minWidth: 760, minHeight: 520)
+        .tint(theme.palette?.main)
     }
 
     @ViewBuilder private var detail: some View {
@@ -133,6 +135,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        ThemeSection()
         Section("Lifecycle") {
             Toggle("Auto-start on launch", isOn: $manager.autoStartOnLaunch)
             Toggle("Stop servers on quit", isOn: $manager.stopOnQuit)
