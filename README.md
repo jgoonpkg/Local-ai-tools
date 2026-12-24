@@ -2,8 +2,6 @@
 
 A lightweight, zero-Docker local AI toolkit and MCP server (`local-ai-tools`) for macOS, Linux, and Windows with any OpenAI-compatible model server (MLX, Ollama, LM Studio, or `llama.cpp`).
 
-> *Designed and built with AI assistance.*
-
 ## What's Included
 - **MCP Server (`app/mcp_server.py`):** Tools for `sqlite-vec` memory (`save_memory`, `search_memory`, `list_memories`, `delete_memory`), a `trafilatura` Markdown fetcher (`fetch_clean_page`) and a `pypdf` PDF reader (`read_pdf`), plus MCP resources. There is no web search tool.
 - **Safety and upkeep:** MLX servers are started through `app/mlx_server.py`, which refuses requests from web browsers. After changing the embedder, run `.venv/bin/python app/memory_cli.py reindex` to rebuild saved memories.
