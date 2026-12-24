@@ -1,6 +1,7 @@
 import http.server
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -112,6 +113,31 @@ class TestStackCLI(unittest.TestCase):
             pid_path.write_text(f"{proc.pid}\n")
             stack.stop_name("server", Path(d))
             self.assertIsNotNone(proc.wait(timeout=5))
+
+    def test_second_start_leaves_a_loading_server_alone(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        spec = stack.ProcessSpec("server", port, [sys.executable, "-c", "import time; time.sleep(30)"])
+        with tempfile.TemporaryDirectory() as d:
+            pid_path = Path(d) / "server.pid"
+            self.assertIn("started", stack.start_spec(spec, Path(d)))
+            first = pid_path.read_text()
+            self.addCleanup(stack.stop_name, "server", Path(d))
+            self.assertIn("already starting", stack.start_spec(spec, Path(d)))
+            self.assertEqual(pid_path.read_text(), first)
+            stack.stop_name("server", Path(d))
+            pid_path.write_text(first)  # left behind by a crash
+            self.assertIn("started", stack.start_spec(spec, Path(d)))
+            stack.stop_name("server", Path(d))
+
+    def test_opencode_config_keeps_its_permissions(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "opencode.json"
+            path.write_text("{}")
+            path.chmod(0o600)
+            stack.write_opencode_config(stack.default_config(), path)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_opencode_config_includes_provider_and_mcp(self):
         cfg = stack.default_config()

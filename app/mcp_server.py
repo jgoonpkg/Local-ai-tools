@@ -257,7 +257,7 @@ def _main_model_and_port() -> tuple[str, int]:
         try:
             cfg = json.loads(cfg_path.read_text())
             main_cfg = cfg.get("main", {})
-            return main_cfg.get("model", default_model), int(main_cfg.get("port", 8080))
+            return str(Path(main_cfg.get("model", default_model)).expanduser()), int(main_cfg.get("port", 8080))
         except Exception:
             pass
     return default_model, 8080

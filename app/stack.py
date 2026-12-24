@@ -277,6 +277,9 @@ def start_spec(spec: ProcessSpec, logs_dir: Path) -> str:
     logs_dir.mkdir(parents=True, exist_ok=True)
     log_path = logs_dir / f"{spec.name}.log"
     pid_path = logs_dir / f"{spec.name}.pid"
+    # A server takes seconds to open its port; a second copy would replace its PID file and hide it from stop.
+    if pid := live_pid(pid_path):
+        return f"{spec.name}: PID {pid} is already starting (skipping)"
     rotate_log(log_path)
     env = {**os.environ, **spec.env}
     with log_path.open("ab") as lf:
@@ -298,6 +301,18 @@ def started_after(pid: int, when: float) -> bool:
     for i, part in enumerate(reversed(clock.split(":"))):
         seconds += int(part) * 60**i
     return time.time() - seconds > when + 5  # slack for whole-second rounding
+
+
+def live_pid(pid_path: Path) -> int | None:
+    """PID of the server that wrote this file, if it is still running."""
+    try:
+        pid = int(pid_path.read_text().strip())
+        if pid <= 0 or started_after(pid, pid_path.stat().st_mtime):
+            return None
+        os.kill(pid, 0)
+        return pid
+    except (OSError, ValueError):
+        return None
 
 
 def stop_name(name: str, logs_dir: Path) -> str:
@@ -418,6 +433,8 @@ def write_opencode_config(cfg: dict, path: Path | None = None) -> Path:
     existing["mcp"] = {**existing.get("mcp", {}), **generated["mcp"]}
     tmp = target.with_suffix(".tmp")
     tmp.write_text(json.dumps(existing, indent=2) + "\n")
+    if target.exists():
+        shutil.copymode(target, tmp)  # it may hold API keys, so a private file stays private
     os.replace(tmp, target)
     return target
 
