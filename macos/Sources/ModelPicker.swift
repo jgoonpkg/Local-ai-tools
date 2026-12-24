@@ -131,7 +131,9 @@ final class ModelSetup: ObservableObject {
     /// The catalogue name when the folder is recognised, otherwise the folder's own name.
     var mainName: String {
         let repo = installed.first { isMain($0.value) }?.key
-        return CatalogModel.all.first { $0.repo == repo }?.name ?? (manager.mainModel as NSString).lastPathComponent
+        let path = manager.expand(manager.mainModel)
+        guard !path.hasPrefix("/") || FileManager.default.fileExists(atPath: path) else { return "No model set up yet" }
+        return CatalogModel.all.first { $0.repo == repo }?.name ?? (path as NSString).lastPathComponent
     }
 
     func isMain(_ folder: String) -> Bool { real(folder) == real(manager.mainModel) }
@@ -154,6 +156,7 @@ final class ModelSetup: ObservableObject {
         defer { busy = nil; progress = nil; download = nil; rescan() }
         do {
             rescan()
+            try await installEngine(for: model)
             let folder = if let existing = installed[model.repo] { existing } else { try await fetch(model) }
             if model.job == .chat {
                 try await use(folder, model)
@@ -223,7 +226,7 @@ final class ModelSetup: ObservableObject {
         let files = FileManager.default
         let hf = URL(fileURLWithPath: manager.expand(manager.pythonPath)).deletingLastPathComponent().appendingPathComponent("hf")
         guard files.isExecutableFile(atPath: hf.path) else {
-            throw SetupError("The downloader is missing at \(hf.path). Follow the Quick Start in the README first.")
+            throw SetupError("The downloader is missing at \(hf.path). Check the Python path in Settings → Runtime.")
         }
         let final = modelsDir.appendingPathComponent(model.folder)
         guard !files.fileExists(atPath: final.path) else {
@@ -231,42 +234,84 @@ final class ModelSetup: ObservableObject {
         }
         let partial = modelsDir.appendingPathComponent(model.folder + ".partial")
         try files.createDirectory(at: partial, withIntermediateDirectories: true)
+        try requireSpace(model.bytes - Self.diskUse(partial), for: model)
+        message = "Downloading \(model.name)…"
+        try await run(hf, ["download", model.repo, "--revision", model.revision, "--local-dir", partial.path],
+                      environment: ["HF_HUB_DISABLE_PROGRESS_BARS": "1", "HF_HUB_DISABLE_TELEMETRY": "1"],
+                      log: "download", filling: [partial], total: model.bytes)
+        guard Self.holds(partial, model) else {
+            throw SetupError("The download is incomplete. Set up again to continue it.")
+        }
+        try files.moveItem(at: partial, to: final)
+        return final.path
+    }
+
+    @MainActor private func installEngine(for model: CatalogModel) async throws {
+        // A Python chosen in the settings is the user's own.
+        guard manager.pythonPath == Engine.defaultPython else { return }
+        switch Engine.state {
+        case .ready: return
+        case .foreign: throw SetupError("\(Engine.folder.path) is damaged. Move it to the Trash, then click Set Up again.")
+        case .missing: break
+        }
+        let files = FileManager.default
+        guard files.isExecutableFile(atPath: Engine.uv.path), let packages = try? String(contentsOf: Engine.requirements, encoding: .utf8) else {
+            throw SetupError("This copy of Local AI is incomplete. Download it again from GitHub.")
+        }
+        try files.createDirectory(at: modelsDir, withIntermediateDirectories: true)
+        let partial = Self.diskUse(modelsDir.appendingPathComponent(model.folder + ".partial"))
+        try requireSpace(Engine.neededBytes + (installed[model.repo] == nil ? model.bytes - partial : 0), for: model)
+
+        message = "Getting things ready. This only happens the first time…"
+        try "".write(to: Engine.stamp, atomically: true, encoding: .utf8)
+        // Everything stays in ~/local-ai, and settings from another uv on this Mac are ignored.
+        let environment = ["UV_NO_CONFIG": "1", "UV_CACHE_DIR": Engine.cache.path, "UV_PYTHON_INSTALL_DIR": Engine.pythons.path]
+        for arguments in [["venv", Engine.folder.path, "--python", "3.12", "--managed-python", "--clear"],
+                          ["pip", "install", "--python", Engine.python.path, "--require-hashes", "--only-binary", ":all:",
+                           "--compile-bytecode", "-r", Engine.requirements.path]] {
+            try await run(Engine.uv, arguments, environment: environment, log: "engine",
+                          filling: [Engine.cache, Engine.pythons], total: Engine.downloadBytes)
+        }
+        try packages.write(to: Engine.stamp, atomically: true, encoding: .utf8)
+        try? files.removeItem(at: Engine.cache)  // only needed to continue an interrupted install
+    }
+
+    private func requireSpace(_ bytes: Int64, for model: CatalogModel) throws {
         let free = try modelsDir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
-        let wanted = model.bytes - Self.diskUse(partial) + 5_000_000_000  // macOS needs some room too
+        let wanted = bytes + 5_000_000_000  // macOS needs some room too
         guard free > wanted else {
             throw SetupError("Not enough disk space: \(model.name) needs \(wanted.sizeText) free and you have \(free.sizeText).")
         }
+    }
 
+    /// Runs a download to the end, showing how full its folders are.
+    @MainActor private func run(_ tool: URL, _ arguments: [String], environment: [String: String], log name: String,
+                                filling folders: [URL], total: Int64) async throws {
+        guard !cancelled else { throw CancellationError() }
         let logs = URL(fileURLWithPath: manager.expand(manager.logsDir))
-        try files.createDirectory(at: logs, withIntermediateDirectories: true)
-        let logFile = logs.appendingPathComponent("download.log")
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let logFile = logs.appendingPathComponent(name + ".log")
         try Data().write(to: logFile)
         let log = try FileHandle(forWritingTo: logFile)
         defer { try? log.close() }
 
         let process = Process()
-        process.executableURL = hf
-        process.arguments = ["download", model.repo, "--revision", model.revision, "--local-dir", partial.path]
-        process.environment = ProcessInfo.processInfo.environment.merging(
-            ["HF_HUB_DISABLE_PROGRESS_BARS": "1", "HF_HUB_DISABLE_TELEMETRY": "1"]) { $1 }
+        process.executableURL = tool
+        process.arguments = arguments
+        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
         process.standardOutput = log
         process.standardError = log
         try process.run()
         download = process
-        message = "Downloading \(model.name)…"
         while process.isRunning {
-            progress = min(0.99, Double(Self.diskUse(partial)) / Double(model.bytes))
+            let used = await Task.detached { folders.map(Self.diskUse).reduce(0, +) }.value
+            progress = min(0.99, Double(used) / Double(total))
             try? await Task.sleep(for: .seconds(1))
         }
         progress = nil
         guard process.terminationStatus == 0 else {
             throw SetupError("The download failed. Check your internet connection and try again. Details: \(logFile.path)")
         }
-        guard Self.holds(partial, model) else {
-            throw SetupError("The download is incomplete. Set up again to continue it.")
-        }
-        try files.moveItem(at: partial, to: final)
-        return final.path
     }
 
     private static func diskUse(_ folder: URL) -> Int64 {
@@ -343,6 +388,7 @@ private extension Int64 {
 struct ModelPickerPane: View {
     @ObservedObject var manager: ServerManager
     @ObservedObject private var setup = ModelSetup.shared
+    @AppStorage("lai_ui_theme") private var theme = Theme.glass
     @State private var showTooBig = false
     @State private var removing: CatalogModel?
     @ObservedObject private var runner = JobRunner.shared
@@ -419,6 +465,7 @@ struct ModelPickerPane: View {
             #if DEBUG
             _ = CatalogModel.selfCheck
             _ = JobRunner.selfCheck
+            _ = Engine.selfCheck
             #endif
             setup.rescan()
         }
@@ -440,7 +487,7 @@ struct ModelPickerPane: View {
             action(model, prominent: true)
         }
         .padding(22)
-        .glassCard(.regular.tint(.accentColor.opacity(0.16)), radius: 28)
+        .glassCard(.regular.tint(theme.accent.opacity(0.16)), radius: 28)
     }
 
     private func row(_ model: CatalogModel) -> some View {
@@ -534,7 +581,7 @@ struct ModelPickerPane: View {
                 if prominent {
                     button.buttonStyle(.glassProminent).controlSize(.large)
                 } else {
-                    button.buttonStyle(.glass)
+                    button.buttonStyle(.glass).tint(nil)  // only the recommended one gets the theme colour
                 }
             }
         }

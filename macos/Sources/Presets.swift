@@ -91,8 +91,7 @@ extension ServerManager {
     }
 
     func startExtra(_ extra: ExtraModel) {
-        let py = expand(pythonPath)
-        guard FileManager.default.isExecutableFile(atPath: py) else { statusMessage = "Python not found at \(py)"; return }
+        guard let py = python() else { return }
         let taken = [mainPort, routerPort, embedPort] + extras.filter { $0.id != extra.id }.map(\.port)
         guard UInt16(extra.port) != nil, !taken.contains(extra.port) else {
             statusMessage = "\(extra.label): pick a port no other model uses"
