@@ -391,6 +391,11 @@ public final class ServerManager: ObservableObject {
         guard FileManager.default.isExecutableFile(atPath: py) else { statusMessage = "Python not found at \(py)"; return }
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
         guard mainStatus == .offline else { return }
+        // Only a path can be checked; anything else is a Hugging Face name.
+        guard !expand(mainModel).hasPrefix("/") || FileManager.default.fileExists(atPath: expand(mainModel)) else {
+            statusMessage = "The main model is missing. Open Models and set one up."
+            return
+        }
         var args = ["-m", serverModule, "--host", bindHost, "--port", mainPort.trimmingCharacters(in: .whitespaces), "--model", expand(mainModel)]
         if serverModule == "mlx_vlm.server" {
             if !mainKVSize.isEmpty { args += ["--max-kv-size", mainKVSize] }
@@ -470,9 +475,9 @@ public final class ServerManager: ObservableObject {
     func startJobs() {
         ModelSetup.shared.rescan()
         let py = expand(pythonPath), script = expand("~/local-ai/app/jobs_server.py")
+        stopServer(name: "jobs", sync: true)
         guard let model = ModelSetup.shared.folder(for: .images), FileManager.default.isExecutableFile(atPath: py),
               FileManager.default.fileExists(atPath: script) else { return }
-        stopServer(name: "jobs", sync: true)
         _ = spawnServer(name: "jobs", python: py, args: [script, "8084", "images=" + model], env: ProcessInfo.processInfo.environment)
     }
 

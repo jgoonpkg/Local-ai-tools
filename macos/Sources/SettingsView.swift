@@ -40,6 +40,7 @@ struct SettingsView: View {
             detail
                 .navigationTitle(pane.rawValue)
                 .toolbar { toolbar }
+                .toolbar(removing: .title)  // scrolled content would run through it
         }
         .frame(minWidth: 760, minHeight: 520)
     }
@@ -68,6 +69,8 @@ struct SettingsView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarSpacer(.flexible)
+
         ToolbarItem {
             HStack(spacing: 6) {
                 statusDot("Main Model", manager.mainStatus)
