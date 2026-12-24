@@ -149,10 +149,10 @@ public final class ServerManager: ObservableObject {
     public init() {
         loadStackConfigIfPresent()
         // Known before the first health check answers, so auto-start can't launch a second copy.
-        if isPidAlive("server") { mainStatus = .loading }
-        if isPidAlive("router") { routerStatus = .loading }
-        if isPidAlive("embedder") { embedderStatus = .loading }
-        for extra in extras where isPidAlive(extra.processName) { extraStatus[extra.id] = .loading }
+        if isAlive("server") { mainStatus = .loading }
+        if isAlive("router") { routerStatus = .loading }
+        if isAlive("embedder") { embedderStatus = .loading }
+        for extra in extras where isAlive(extra.processName) { extraStatus[extra.id] = .loading }
         refreshStatus()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             self?.refreshStatus()
@@ -281,12 +281,14 @@ public final class ServerManager: ObservableObject {
         (try? String(contentsOfFile: path, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
-    private func isPidAlive(_ name: String) -> Bool {
+    var isServerAlive: Bool { isAlive("server") }
+
+    func isAlive(_ name: String) -> Bool {
         guard let pid = readPid(pidFile(name)), pid > 0 else { return false }
         return isOurProcess(pid, pidFile: pidFile(name))
     }
 
-    private func checkHealth(port: String) async -> Bool {
+    func checkHealth(port: String) async -> Bool {
         guard let url = URL(string: "http://127.0.0.1:\(port.trimmingCharacters(in: .whitespaces))/health") else { return false }
         var req = URLRequest(url: url, timeoutInterval: 1.2)
         req.httpMethod = "GET"
@@ -339,11 +341,11 @@ public final class ServerManager: ObservableObject {
             let upExtras = up
             await MainActor.run {
                 self.extraStatus = Dictionary(uniqueKeysWithValues: extraList.map {
-                    ($0.id, upExtras[$0.id] == true ? .online : (self.isPidAlive($0.processName) ? .loading : .offline))
+                    ($0.id, upExtras[$0.id] == true ? .online : (self.isAlive($0.processName) ? .loading : .offline))
                 })
-                self.mainStatus = mUp ? .online : (self.isPidAlive("server") ? .loading : .offline)
-                self.routerStatus = !rOn ? .offline : (rUp ? .online : (self.isPidAlive("router") ? .loading : .offline))
-                self.embedderStatus = !eOn ? .offline : (eUp ? .online : (self.isPidAlive("embedder") ? .loading : .offline))
+                self.mainStatus = mUp ? .online : (self.isAlive("server") ? .loading : .offline)
+                self.routerStatus = !rOn ? .offline : (rUp ? .online : (self.isAlive("router") ? .loading : .offline))
+                self.embedderStatus = !eOn ? .offline : (eUp ? .online : (self.isAlive("embedder") ? .loading : .offline))
                 self.memorySummary = mem
                 self.refreshLogTail()
             }
@@ -464,6 +466,15 @@ public final class ServerManager: ObservableObject {
         embedderStatus = .offline
     }
 
+    /// A short-lived server for one image, voice, transcription or reading job. It never goes online or on the network.
+    func startTools(port: UInt16) -> Bool {
+        let py = expand(pythonPath)
+        guard FileManager.default.isExecutableFile(atPath: py) else { statusMessage = "Python not found at \(py)"; return false }
+        try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
+        return spawnServer(name: "tools", python: py, args: ["-m", "mlx_vlm.server", "--host", "127.0.0.1", "--port", String(port)],
+                           env: ProcessInfo.processInfo.environment.merging(["HF_HUB_OFFLINE": "1"]) { $1 })
+    }
+
     public func startStack() {
         startMain()
         if routerEnabled { startRouter() }
@@ -475,6 +486,7 @@ public final class ServerManager: ObservableObject {
 
     public func stopStack(onlyIfStartedByApp: Bool = false, wait: Bool = false) {
         let sync = wait
+        stopServer(name: "tools", sync: sync)
         for extra in extras where !onlyIfStartedByApp || startedExtras.contains(extra.id) { stopExtra(extra, sync: sync) }
         if !onlyIfStartedByApp || didStartMain { stopServer(name: "server", sync: sync); didStartMain = false; mainStatus = .offline }
         if !onlyIfStartedByApp || didStartRouter { stopServer(name: "router", sync: sync); didStartRouter = false; routerStatus = .offline }

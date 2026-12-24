@@ -1,0 +1,468 @@
+import Metal
+import SwiftUI
+
+struct CatalogModel: Identifiable {
+    let repo: String
+    let revision: String
+    let name: String
+    let note: String
+    let bytes: Int64  // whole download
+    let weights: Int64  // *.safetensors only, used to recognise a folder that already holds this model
+    var job = Job.chat
+
+    var id: String { repo }
+    var folder: String { String(repo.split(separator: "/").last ?? "model") }
+}
+
+enum ModelFit {
+    case good, tight, tooBig
+}
+
+struct Hardware {
+    let chip: String
+    let memory: Int64
+    let gpuLimit: Int64
+
+    static let current: Hardware = {
+        let memory = Int64(ProcessInfo.processInfo.physicalMemory)
+        let gpu = MTLCreateSystemDefaultDevice()
+        return Hardware(chip: gpu?.name ?? "Unknown chip", memory: memory,
+                        gpuLimit: gpu.map { Int64($0.recommendedMaxWorkingSetSize) } ?? memory * 2 / 3)
+    }()
+
+    /// An estimate: weights, plus 10% and 2 GB for the conversation and the server itself.
+    static func needed(_ model: CatalogModel) -> Int64 { model.bytes * 11 / 10 + 2_000_000_000 }
+
+    func fit(_ model: CatalogModel) -> ModelFit {
+        let needed = Self.needed(model)
+        if needed > gpuLimit { return .tooBig }
+        return needed <= memory * 6 / 10 ? .good : .tight  // leaves room for other apps
+    }
+
+    func recommended(for job: Job = .chat) -> CatalogModel? { CatalogModel.all.first { $0.job == job && fit($0) == .good } }
+}
+
+extension CatalogModel {
+    /// Best first: the first one that fits is recommended. Sizes and revisions come from Hugging Face.
+    static let all: [CatalogModel] = [
+        .init(repo: "mlx-community/Qwen3.5-122B-A10B-4bit", revision: "e9c67b0889", name: "Qwen3.5 122B",
+              note: "The most capable here, for Macs with a lot of memory", bytes: 69_620_619_709, weights: 69_593_636_939),
+        .init(repo: "mlx-community/Qwen3.5-35B-A3B-4bit", revision: "1e20fd8d42", name: "Qwen3.5 35B",
+              note: "Strong, and quick for its size", bytes: 20_418_624_545, weights: 20_391_679_439),
+        .init(repo: "mlx-community/Qwen3.5-27B-4bit", revision: "45797d2985", name: "Qwen3.5 27B",
+              note: "Strong, but slower", bytes: 16_081_494_361, weights: 16_054_546_159),
+        .init(repo: "mlx-community/gemma-4-26b-a4b-it-4bit", revision: "0d77464eeb", name: "Gemma 4 26B",
+              note: "Google's model, quick for its size", bytes: 15_373_588_575, weights: 15_341_205_776),
+        .init(repo: "mlx-community/Qwen3.5-9B-4bit", revision: "8b2b98c00a", name: "Qwen3.5 9B",
+              note: "Good all-rounder for 16 GB Macs", bytes: 5_977_073_303, weights: 5_950_221_072),
+        .init(repo: "mlx-community/gemma-4-e4b-it-4bit", revision: "475b9088d2", name: "Gemma 4 E4B",
+              note: "Google's smaller model", bytes: 5_179_241_512, weights: 5_146_800_534),
+        .init(repo: "mlx-community/Qwen3.5-4B-4bit", revision: "0e7ffd5c62", name: "Qwen3.5 4B",
+              note: "Faster and lighter than 9B", bytes: 3_061_130_647, weights: 3_034_300_695),
+        .init(repo: "mlx-community/gemma-4-e2b-it-4bit", revision: "2387675275", name: "Gemma 4 E2B",
+              note: "Google's smallest", bytes: 3_583_088_661, weights: 3_550_670_554),
+        .init(repo: "mlx-community/Qwen3.5-2B-4bit", revision: "674aaa7240", name: "Qwen3.5 2B",
+              note: "For 8 GB Macs and simple tasks", bytes: 1_749_081_927, weights: 1_722_271_785),
+        .init(repo: "mlx-community/Qwen3.5-0.8B-4bit", revision: "da28692b5f", name: "Qwen3.5 0.8B",
+              note: "Tiny: quick, but often wrong", bytes: 652_029_391, weights: 625_229_487),
+        // The jobs below each list a model that runs without installing anything else.
+        .init(repo: "mlx-community/FLUX.2-Klein-4B-4bit", revision: "1cebb9b45c", name: "FLUX.2 Klein",
+              note: "Turns a description into a picture", bytes: 4_619_708_418, weights: 4_608_176_543, job: .images),
+        .init(repo: "mlx-community/parakeet-tdt-0.6b-v3", revision: "ed2b7e8c15", name: "Parakeet",
+              note: "Turns recordings into text", bytes: 2_509_044_141, weights: 2_508_288_736, job: .transcribe),
+        .init(repo: "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-4bit", revision: "f35faf19b0", name: "Qwen3 Voice",
+              note: "Reads your text aloud", bytes: 2_312_059_416, weights: 2_307_519_951, job: .speak),
+        .init(repo: "mlx-community/GLM-OCR-4bit", revision: "97f5875069", name: "GLM OCR",
+              note: "Gets the text out of photos, scans and PDFs", bytes: 1_254_097_532, weights: 1_247_191_941, job: .read)
+    ]
+
+    #if DEBUG
+    static let selfCheck: Void = {
+        func pick(_ gigabytes: Int64, gpu: Int64) -> String? {
+            Hardware(chip: "", memory: gigabytes << 30, gpuLimit: gpu << 30).recommended()?.name
+        }
+        assert(pick(8, gpu: 5) == "Qwen3.5 2B")
+        assert(pick(16, gpu: 11) == "Qwen3.5 9B")
+        assert(pick(32, gpu: 21) == "Qwen3.5 27B")
+        assert(pick(128, gpu: 96) == "Qwen3.5 122B")
+        assert(pick(2, gpu: 1) == nil)
+        assert(Set(all.map(\.folder)).count == all.count)
+    }()
+    #endif
+}
+
+/// Downloads a model. A chat model also becomes the main model and has to prove that it answers.
+final class ModelSetup: ObservableObject {
+    static let shared = ModelSetup()
+
+    @Published private(set) var busy: String?  // repo being set up
+    @Published private(set) var progress: Double?
+    @Published private(set) var message = ""
+    @Published private(set) var installed: [String: String] = [:]  // repo: folder
+
+    private let manager = ServerManager.shared
+    private var download: Process?
+    private var cancelled = false
+    private var modelsDir: URL { URL(fileURLWithPath: manager.expand("~/local-ai/models")) }
+
+    func rescan() {
+        let files = FileManager.default
+        let folders = ((try? files.contentsOfDirectory(at: modelsDir, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension != "partial" }
+            .sorted { $0.path < $1.path }
+        var found: [String: String] = [:]
+        for folder in folders {
+            guard let model = CatalogModel.all.first(where: { Self.holds(folder, $0) }) else { continue }
+            // The one in use wins over a second copy.
+            if found[model.repo] == nil || isMain(folder.path) { found[model.repo] = folder.path }
+        }
+        installed = found
+    }
+
+    /// The catalogue name when the folder is recognised, otherwise the folder's own name.
+    var mainName: String {
+        let repo = installed.first { isMain($0.value) }?.key
+        return CatalogModel.all.first { $0.repo == repo }?.name ?? (manager.mainModel as NSString).lastPathComponent
+    }
+
+    func isMain(_ folder: String) -> Bool {
+        URL(fileURLWithPath: folder).resolvingSymlinksInPath() == URL(fileURLWithPath: manager.expand(manager.mainModel)).resolvingSymlinksInPath()
+    }
+
+    /// Image and voice models keep some weights in subfolders. Other revisions differ by a few bytes of metadata.
+    private static func holds(_ folder: URL, _ model: CatalogModel) -> Bool {
+        let options: FileManager.DirectoryEnumerationOptions = model.job == .chat ? .skipsSubdirectoryDescendants : []
+        let files = FileManager.default.enumerator(at: folder.resolvingSymlinksInPath(), includingPropertiesForKeys: [.fileSizeKey], options: options)
+        var size: Int64 = 0
+        for case let file as URL in files ?? .init() where file.pathExtension == "safetensors" {
+            size += Int64((try? file.resolvingSymlinksInPath().resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        }
+        return abs(size - model.weights) < model.weights / 1000
+    }
+
+    @MainActor func setUp(_ model: CatalogModel) async {
+        guard busy == nil, !manager.isQuitting else { return }
+        busy = model.repo
+        cancelled = false
+        defer { busy = nil; progress = nil; download = nil; rescan() }
+        do {
+            rescan()
+            let folder = if let existing = installed[model.repo] { existing } else { try await fetch(model) }
+            if model.job == .chat {
+                try await use(folder, model)
+            } else {
+                message = "\(model.name) is ready."
+            }
+        } catch {
+            message = cancelled ? "Download stopped. Set up again to continue where it left off." : error.localizedDescription
+        }
+    }
+
+    func clearMessage() {
+        if busy == nil { message = "" }
+    }
+
+    func cancelDownload() {
+        guard let download, download.isRunning else { return }
+        cancelled = true
+        download.terminate()
+    }
+
+    @MainActor private func fetch(_ model: CatalogModel) async throws -> String {
+        let files = FileManager.default
+        let hf = URL(fileURLWithPath: manager.expand(manager.pythonPath)).deletingLastPathComponent().appendingPathComponent("hf")
+        guard files.isExecutableFile(atPath: hf.path) else {
+            throw SetupError("The downloader is missing at \(hf.path). Follow the Quick Start in the README first.")
+        }
+        let final = modelsDir.appendingPathComponent(model.folder)
+        guard !files.fileExists(atPath: final.path) else {
+            throw SetupError("\(final.path) already exists but doesn't hold this model. Rename or remove it, then try again.")
+        }
+        let partial = modelsDir.appendingPathComponent(model.folder + ".partial")
+        try files.createDirectory(at: partial, withIntermediateDirectories: true)
+        let free = try modelsDir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
+        let wanted = model.bytes - Self.diskUse(partial) + 5_000_000_000  // macOS needs some room too
+        guard free > wanted else {
+            throw SetupError("Not enough disk space: \(model.name) needs \(wanted.sizeText) free and you have \(free.sizeText).")
+        }
+
+        let logs = URL(fileURLWithPath: manager.expand(manager.logsDir))
+        try files.createDirectory(at: logs, withIntermediateDirectories: true)
+        let logFile = logs.appendingPathComponent("download.log")
+        try Data().write(to: logFile)
+        let log = try FileHandle(forWritingTo: logFile)
+        defer { try? log.close() }
+
+        let process = Process()
+        process.executableURL = hf
+        process.arguments = ["download", model.repo, "--revision", model.revision, "--local-dir", partial.path]
+        process.environment = ProcessInfo.processInfo.environment.merging(
+            ["HF_HUB_DISABLE_PROGRESS_BARS": "1", "HF_HUB_DISABLE_TELEMETRY": "1"]) { $1 }
+        process.standardOutput = log
+        process.standardError = log
+        try process.run()
+        download = process
+        message = "Downloading \(model.name)…"
+        while process.isRunning {
+            progress = min(0.99, Double(Self.diskUse(partial)) / Double(model.bytes))
+            try? await Task.sleep(for: .seconds(1))
+        }
+        progress = nil
+        guard process.terminationStatus == 0 else {
+            throw SetupError("The download failed. Check your internet connection and try again. Details: \(logFile.path)")
+        }
+        guard Self.holds(partial, model) else {
+            throw SetupError("The download is incomplete. Set up again to continue it.")
+        }
+        try files.moveItem(at: partial, to: final)
+        return final.path
+    }
+
+    private static func diskUse(_ folder: URL) -> Int64 {
+        guard let walker = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) else { return 0 }
+        var total: Int64 = 0
+        for case let file as URL in walker {
+            total += Int64((try? file.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0)
+        }
+        return total
+    }
+
+    @MainActor private func use(_ folder: String, _ model: CatalogModel) async throws {
+        let previous = manager.mainModel
+        restart(with: folder)
+        message = "Starting \(model.name)…"
+        if let speed = await answerSpeed(folder) {
+            message = "\(model.name) works" + (speed > 0 ? ", at about \(Int(speed.rounded())) tokens per second." : ".")
+            return
+        }
+        guard !manager.isQuitting else { return }
+        guard manager.expand(previous) != folder, FileManager.default.fileExists(atPath: manager.expand(previous)) else {
+            throw SetupError("\(model.name) didn't answer. See the server log.")
+        }
+        restart(with: previous)
+        throw SetupError("\(model.name) didn't answer, so your previous model is back. See the server log.")
+    }
+
+    @MainActor private func restart(with path: String) {
+        manager.stopServer(name: "server", sync: true)
+        manager.mainStatus = .offline
+        manager.mainModel = path
+        manager.startMain()
+    }
+
+    /// Asks for a short answer until the model has loaded, and returns its speed, or 0 if the server doesn't report one.
+    /// Nil if the model can't load, the server stops, or it takes over five minutes.
+    @MainActor private func answerSpeed(_ path: String) async -> Double? {
+        guard let url = URL(string: "http://127.0.0.1:\(manager.mainPort.trimmingCharacters(in: .whitespaces))/v1/chat/completions") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 120)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "model": path, "max_tokens": 64, "messages": [["role": "user", "content": "Write two sentences about the sea."]]
+        ] as [String: Any])
+        let deadline = Date().addingTimeInterval(300)
+        while Date() < deadline, manager.isServerAlive, !manager.isQuitting {
+            if let (data, response) = try? await URLSession.shared.data(for: request) {
+                if (response as? HTTPURLResponse)?.statusCode == 200 {
+                    let reply = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                    return (reply?["timings"] as? [String: Any])?["predicted_per_second"] as? Double ?? 0
+                }
+                // Any other error is final: the server stays up after a model fails to load.
+                guard String(bytes: data, encoding: .utf8)?.contains("model_loading") == true else { return nil }
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        return nil
+    }
+}
+
+struct SetupError: LocalizedError {
+    let errorDescription: String?
+    init(_ text: String) { errorDescription = text }
+}
+
+private extension Int64 {
+    var sizeText: String { formatted(.byteCount(style: .file)) }
+}
+
+struct ModelPickerPane: View {
+    @ObservedObject var manager: ServerManager
+    @ObservedObject private var setup = ModelSetup.shared
+    @State private var showTooBig = false
+    @AppStorage("lai_ui_job") private var job = Job.chat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let hardware = Hardware.current
+
+    var body: some View {
+        let models = CatalogModel.all.filter { $0.job == job }
+        let best = hardware.recommended(for: job)
+        let others = models.filter { hardware.fit($0) != .tooBig && $0.id != best?.id }
+        let tooBig = models.filter { hardware.fit($0) == .tooBig }
+        let ready = job == .chat ? nil : models.lazy.compactMap { setup.installed[$0.repo] }.first
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hardware.chip)
+                        .font(.system(size: 34, weight: .semibold, design: .rounded))
+                    Text("\(hardware.memory.formatted(.byteCount(style: .memory))) memory")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 6)
+
+                JobTabs(selection: $job)
+
+                if let best { hero(best) }
+
+                if !setup.message.isEmpty {
+                    Text(setup.message)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 6)
+                }
+
+                if let ready { JobPanel(job: job, model: ready).id(job) }
+
+                if !others.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(others) { model in
+                            row(model)
+                            if model.id != others.last?.id { Divider().opacity(0.5).padding(.horizontal, 18) }
+                        }
+                    }
+                    .padding(.vertical, 6)
+                    .glassCard()
+                }
+
+                if !tooBig.isEmpty { tooBigList(tooBig) }
+
+                Text(job.footer)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+            }
+            .padding(24)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollIndicators(.never)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .animation(reduceMotion ? nil : .smooth, value: setup.busy)
+        .onChange(of: job) { setup.clearMessage() }
+        .onAppear {
+            #if DEBUG
+            _ = CatalogModel.selfCheck
+            _ = JobRunner.selfCheck
+            #endif
+            setup.rescan()
+        }
+    }
+
+    private func hero(_ model: CatalogModel) -> some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Best for this Mac")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(model.name)
+                    .font(.system(size: 24, weight: .semibold, design: .rounded))
+                Text(detail(model))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 12)
+            action(model, prominent: true)
+        }
+        .padding(22)
+        .glassCard(.regular.tint(.accentColor.opacity(0.16)), radius: 28)
+    }
+
+    private func row(_ model: CatalogModel) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(model.name).font(.body.weight(.medium))
+                    // Fitting is the normal case in this list, so only the exception is marked.
+                    if hardware.fit(model) == .tight {
+                        Text("Tight fit").font(.caption).foregroundStyle(.orange)
+                    }
+                }
+                Text(detail(model)).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 12)
+            action(model, prominent: false)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 11)
+    }
+
+    private func tooBigList(_ models: [CatalogModel]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { withAnimation(reduceMotion ? nil : .snappy) { showTooBig.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Text("\(models.count) too big for this Mac")
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(showTooBig ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showTooBig ? "Expanded" : "Collapsed")
+            if showTooBig {
+                ForEach(models) { model in
+                    HStack {
+                        Text(model.name)
+                        Spacer()
+                        Text("needs about \((Double(Hardware.needed(model)) / 1e9).formatted(.number.precision(.fractionLength(0)))) GB")
+                    }
+                }
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6)
+    }
+
+    private func detail(_ model: CatalogModel) -> String {
+        model.note + " · " + (setup.installed[model.repo] == nil ? model.bytes.sizeText : "On this Mac")
+    }
+
+    @ViewBuilder private func action(_ model: CatalogModel, prominent: Bool) -> some View {
+        let folder = setup.installed[model.repo]
+        if setup.busy == model.repo {
+            if let progress = setup.progress {
+                ProgressView(value: progress).frame(width: 90)
+                Text(progress, format: .percent.precision(.fractionLength(0)))
+                    .font(.callout.monospacedDigit())
+                    .contentTransition(.numericText())
+                Button("Stop") { setup.cancelDownload() }.buttonStyle(.glass).buttonBorderShape(.capsule)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        } else {
+            if let folder {
+                CopyButton(title: "Copy folder path for other apps", text: { folder })
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Copy the model's folder path for other apps")
+            }
+            if folder != nil, model.job != .chat {
+                Label("Ready", systemImage: "checkmark").foregroundStyle(.secondary)
+            } else if let folder, setup.isMain(folder) {
+                Label("In use", systemImage: "checkmark").foregroundStyle(.secondary)
+            } else {
+                let button = Button(folder == nil ? "Set Up" : "Use") { Task { await setup.setUp(model) } }
+                    .buttonBorderShape(.capsule)
+                    .disabled(setup.busy != nil)
+                if prominent {
+                    button.buttonStyle(.glassProminent).controlSize(.large)
+                } else {
+                    button.buttonStyle(.glass)
+                }
+            }
+        }
+    }
+}

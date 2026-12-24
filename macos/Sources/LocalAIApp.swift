@@ -3,6 +3,7 @@ import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        ModelSetup.shared.cancelDownload()
         let manager = ServerManager.shared
         guard manager.stopOnQuit else { return .terminateNow }
         guard !manager.isQuitting else { return .terminateLater }
@@ -28,10 +29,12 @@ struct LocalAIApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("Local AI Stack Settings", id: "settings") {
+        Window("Local AI", id: "settings") {
             SettingsView(manager: manager)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+                .containerBackground(for: .window) { GlassBackdrop(status: manager.overallStatus) }
         }
-        .defaultSize(width: 820, height: 620)
+        .defaultSize(width: 820, height: 640)
         .commands {
             CommandGroup(replacing: .appSettings) { SettingsCommand() }
         }
@@ -80,6 +83,7 @@ private struct SettingsCommand: View {
 /// Preset switcher shared by the menu bar and the General settings pane.
 struct PresetPicker: View {
     @ObservedObject var manager: ServerManager
+    static let titles = ["full": "Full", "light": "Light", "max": "Max 32K"]
     // Only a tie-breaker when more than one preset matches the live state.
     @AppStorage("lai_ui_preset") private var selected = ""
     @Namespace private var namespace
@@ -126,23 +130,13 @@ struct PresetPicker: View {
         }
     }
 
-    private func apply(_ id: String) {
-        // startMain() is a no-op on a running server, so a new KV size would silently not apply.
-        let wasRunning = manager.mainStatus != .offline
-        let oldKV = manager.mainKVSize
-        manager.applyPreset(id)
-        if id != "light", wasRunning, manager.mainKVSize != oldKV {
-            manager.statusMessage = "Stop and start Main Model to apply the new KV size"
-        }
-    }
-
     private func segment(_ id: String, selected isSelected: Bool, union: String?) -> some View {
-        let title = ["full": "Full", "light": "Light", "max": "Max 32K"][id] ?? id
+        let title = Self.titles[id] ?? id
         let accent = Color.accentColor.opacity(reduceTransparency ? 0.6 : 0.35)
         return Button {
             withAnimation(morph) {
                 selected = id
-                apply(id)
+                manager.switchPreset(id)
             }
         } label: {
             Text(title)
@@ -171,6 +165,16 @@ extension ServerStatus {
 }
 
 extension ServerManager {
+    func switchPreset(_ id: String) {
+        // startMain() is a no-op on a running server, so a new KV size would silently not apply.
+        let wasRunning = mainStatus != .offline
+        let oldKV = mainKVSize
+        applyPreset(id)
+        if id != "light", wasRunning, mainKVSize != oldKV {
+            statusMessage = "Stop and start Main Model to apply the new KV size"
+        }
+    }
+
     /// One state for the enabled servers: all online, all offline, or starting/partial.
     var overallStatus: ServerStatus {
         let all = [mainStatus] + (routerEnabled ? [routerStatus] : []) + (embedEnabled ? [embedderStatus] : [])
@@ -230,7 +234,6 @@ private struct ServiceRow: View {
     let onStart: () -> Void
     let onStop: () -> Void
     @State private var hovering = false
-    @Namespace private var namespace
 
     var body: some View {
         let endpoint = "http://\(host):\(port)\(path)"
@@ -241,7 +244,7 @@ private struct ServiceRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(name)
                     .font(.subheadline)
-                Text(hovering ? "\(host):\(port)" : ":\(port) · \(status.rawValue)")
+                Text(hovering ? "\(host):\(port)" : status.rawValue)
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .contentTransition(.numericText())
@@ -249,25 +252,21 @@ private struct ServiceRow: View {
             }
             .help(endpoint)
             Spacer()
-            GlassEffectContainer(spacing: 0) {
-                HStack(spacing: 0) {
-                    CopyButton(title: "Copy \(name) endpoint URL", text: { endpoint }, onCopy: onCopy)
+            HStack(spacing: 0) {
+                CopyButton(title: "Copy \(name) endpoint URL", text: { endpoint }, onCopy: onCopy)
+                    .labelStyle(RowIcon(dimmed: !hovering))
+                    .help("Copy \(endpoint)")
+                Button(action: status == .offline ? onStart : onStop) {
+                    Label("\(action) \(name)", systemImage: status == .offline ? "play.fill" : "stop.fill")
                         .labelStyle(RowIcon(dimmed: !hovering))
-                        .help("Copy \(endpoint)")
-                        .modifier(RowGlass(namespace: namespace))
-                    Button(action: status == .offline ? onStart : onStop) {
-                        Label("\(action) \(name)", systemImage: status == .offline ? "play.fill" : "stop.fill")
-                            .labelStyle(RowIcon(dimmed: false))
-                    }
-                    .help("\(action) \(name)")
-                    .modifier(RowGlass(namespace: namespace))
                 }
+                .help("\(action) \(name)")
             }
+            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background(.quaternary.opacity(hovering ? 0.5 : 0), in: .rect(corners: .concentric(minimum: 8), isUniform: true))
-        .padding(.horizontal, -6)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
         .onHover { hovering = $0 }
     }
 }
@@ -278,124 +277,133 @@ private struct RowIcon: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.icon
             .font(.caption)
-            .opacity(dimmed ? 0.6 : 1)
+            .opacity(dimmed ? 0.45 : 1)
             .frame(width: 30, height: 22)
             .contentShape(Capsule())
     }
 }
 
-private struct RowGlass: ViewModifier {
-    let namespace: Namespace.ID
-    func body(content: Content) -> some View {
-        content
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .glassEffectUnion(id: "actions", namespace: namespace)
-    }
-}
-
 struct MenuBarContentView: View {
     @ObservedObject var manager: ServerManager
+    @ObservedObject private var setup = ModelSetup.shared
+    @AppStorage("lai_ui_pane") private var pane = Pane.models
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var actions
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Local AI Stack")
-                    .font(.headline)
-                Spacer()
-                Text(manager.memorySummary)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.numericText())
-                    .animation(.default, value: manager.memorySummary)
-                Button { manager.refreshStatus() } label: {
-                    Image(systemName: "arrow.clockwise")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(manager.headline)
+                        .font(.system(size: 26, weight: .semibold, design: .rounded))
+                        .contentTransition(.numericText())
+                    Text(setup.mainName)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
-                .buttonStyle(.glass)
-                .controlSize(.small)
-                .help("Refresh server status")
-                .accessibilityLabel("Refresh server status")
+                Spacer()
+                PowerButton(manager: manager)
             }
+            .padding(.horizontal, 4)
+            .animation(reduceMotion ? nil : .snappy, value: manager.headline)
 
-            if manager.allowLAN, let ip = manager.localIPAddress() {
-                Text("LAN Enabled · \(ip)")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.orange)
+            VStack(spacing: 0) {
+                serviceRow("Main Model", port: manager.mainPort, path: "/v1/chat/completions",
+                           status: manager.mainStatus,
+                           onStart: { manager.startMain() }, onStop: { manager.stopMain() })
+                if manager.routerEnabled {
+                    serviceRow("Router", port: manager.routerPort, path: "/v1/chat/completions",
+                               status: manager.routerStatus,
+                               onStart: { manager.startRouter() }, onStop: { manager.stopRouter() })
+                }
+                if manager.embedEnabled {
+                    serviceRow("Embedder", port: manager.embedPort, path: "/v1/embeddings",
+                               status: manager.embedderStatus,
+                               onStart: { manager.startEmbedder() }, onStop: { manager.stopEmbedder() })
+                }
             }
+            .padding(.vertical, 6)
+            .glassCard()
 
-            Divider()
-
-            serviceRow("Main Model", port: manager.mainPort, path: "/v1/chat/completions",
-                       status: manager.mainStatus,
-                       onStart: { manager.startMain() }, onStop: { manager.stopMain() })
-            if manager.routerEnabled {
-                serviceRow("Router", port: manager.routerPort, path: "/v1/chat/completions",
-                           status: manager.routerStatus,
-                           onStart: { manager.startRouter() }, onStop: { manager.stopRouter() })
-            }
-            if manager.embedEnabled {
-                serviceRow("Embedder", port: manager.embedPort, path: "/v1/embeddings",
-                           status: manager.embedderStatus,
-                           onStart: { manager.startEmbedder() }, onStop: { manager.stopEmbedder() })
-            }
-
-            PresetPicker(manager: manager)
-            SavedPresetsMenu(manager: manager)
-
-            if !manager.statusMessage.isEmpty {
-                Text(manager.statusMessage)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .contentTransition(.numericText())
-                    .animation(.default, value: manager.statusMessage)
-            }
-
-            GlassEffectContainer(spacing: 4) {
-                HStack(spacing: 8) {
-                    Button("Start All") { manager.startStack() }
-                        .buttonStyle(.glassProminent)
-                        .glassEffectID("start", in: actions)
-                        .disabled(manager.mainStatus == .online && (!manager.routerEnabled || manager.routerStatus == .online) && (!manager.embedEnabled || manager.embedderStatus == .online))
-
-                    Button("Stop All") { manager.stopStack() }
-                        .buttonStyle(.glass)
-                        .glassEffectID("stop", in: actions)
-                        .disabled(manager.mainStatus == .offline && manager.routerStatus == .offline && manager.embedderStatus == .offline)
-
-                    Spacer()
-
-                    Button("Settings & Logs") {
-                        NSApp.activate()
-                        openWindow(id: "settings")
+            if !manager.statusMessage.isEmpty || lanAddress != nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let lanAddress {
+                        Text("Open to your network at \(lanAddress)").foregroundStyle(.orange)
                     }
-                    .buttonStyle(.glass)
-                    .glassEffectID("settings", in: actions)
-                    .keyboardShortcut(",", modifiers: .command)
+                    if !manager.statusMessage.isEmpty {
+                        Text(manager.statusMessage)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .contentTransition(.numericText())
+                            .animation(.default, value: manager.statusMessage)
+                    }
                 }
+                .font(.caption)
+                .padding(.horizontal, 4)
             }
 
-            Divider()
-
-            HStack {
-                Toggle("Stop on quit", isOn: $manager.stopOnQuit)
-                    .font(.caption)
-                Spacer()
-                Button(manager.isQuitting ? "Stopping servers…" : "Quit") { NSApplication.shared.terminate(nil) }
-                    .disabled(manager.isQuitting)
-                    .buttonStyle(.plain)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            footer
         }
-        .padding(14)
-        .frame(width: 320)
+        .padding(16)
+        .frame(width: 300)
+        .onAppear { setup.rescan() }
         // Lets the popover grow and shrink smoothly when rows or the message appear.
         .animation(reduceMotion ? nil : .snappy(duration: 0.28),
                    value: [manager.routerEnabled, manager.embedEnabled, manager.statusMessage.isEmpty, manager.allowLAN])
+    }
+
+    private var footer: some View {
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 8) {
+                GlassIconButton(title: "Models", icon: Pane.models.icon) { open(.models) }
+                GlassIconButton(title: "Settings", icon: Pane.general.icon) { open(.general) }
+                    .keyboardShortcut(",", modifiers: .command)
+                GlassIconButton(title: "Logs", icon: Pane.logs.icon) { open(.logs) }
+                Spacer()
+                Text(manager.memorySummary)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .animation(.default, value: manager.memorySummary)
+                Menu {
+                    Button("Start All") { manager.startStack() }
+                    Button("Stop All") { manager.stopStack() }
+                    Button("Refresh Status") { manager.refreshStatus() }
+                    Divider()
+                    Menu("Preset") {
+                        ForEach(["full", "light", "max"], id: \.self) { id in
+                            Button(PresetPicker.titles[id] ?? id) { manager.switchPreset(id) }
+                        }
+                    }
+                    SavedPresetsMenu(manager: manager)
+                    Divider()
+                    Toggle("Stop Servers on Quit", isOn: $manager.stopOnQuit)
+                    Button(manager.isQuitting ? "Stopping servers…" : "Quit Local AI") { NSApplication.shared.terminate(nil) }
+                        .disabled(manager.isQuitting)
+                } label: {
+                    Label("More", systemImage: "ellipsis")
+                        .labelStyle(.iconOnly)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .glassEffect(.regular.interactive(), in: .circle)
+                .help("More")
+            }
+        }
+    }
+
+    private var lanAddress: String? { manager.allowLAN ? manager.localIPAddress() : nil }
+
+    private func open(_ target: Pane) {
+        pane = target
+        NSApp.activate()
+        openWindow(id: "settings")
     }
 
     private func serviceRow(_ name: String, port: String, path: String, status: ServerStatus,
