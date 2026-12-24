@@ -3,7 +3,6 @@ import http.server
 import json
 import os
 import socket
-import sqlite3
 import struct
 import subprocess
 import sys
@@ -45,7 +44,7 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps(reply).encode())
 
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
 
@@ -137,6 +136,7 @@ class MemoryTests(unittest.TestCase):
     def cli(self, *args, url=None):
         env = {**os.environ, "LOCAL_AI_DB": self.db,
                "EMBED_URL": url or f"http://127.0.0.1:{self.port}/v1/embeddings"}
+        assert memory_cli.__file__
         return subprocess.run([sys.executable, memory_cli.__file__, *args], env=env,
                               capture_output=True, text=True, timeout=30)
 
@@ -176,6 +176,15 @@ class MemoryTests(unittest.TestCase):
                      lambda: server.ask("anything")):  # empty database
             with self.assertRaises(ToolError):
                 call()
+
+    def test_only_qwen3_queries_get_the_instruction(self):
+        sent = []
+        with mock.patch.object(memory_cli, "get_embedding", sent.append):
+            for model in ("embedder-qwen3-0.6b-8bit", "embedder"):
+                with mock.patch.object(memory_cli, "EMBED_MODEL", model):
+                    memory_cli.embed("q", query=True)
+                    memory_cli.embed("saved")
+        self.assertEqual(sent, [memory_cli.QUERY_INSTRUCTION + "q", "saved", "q", "saved"])
 
     def test_embedder_offline(self):
         self.save("kept")

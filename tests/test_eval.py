@@ -1,5 +1,3 @@
-import argparse
-import json
 import sys
 import tempfile
 import unittest
@@ -17,8 +15,8 @@ class EvalHarnessTests(unittest.TestCase):
         c = eval_mod.lexical_vector("GitHub Actions gitleaks osv-scanner")
         norm = sum(x * x for x in a) ** 0.5
         self.assertAlmostEqual(norm, 1.0, places=5)
-        dot_ab = sum(x * y for x, y in zip(a, b))
-        dot_ac = sum(x * y for x, y in zip(a, c))
+        dot_ab = sum(x * y for x, y in zip(a, b, strict=True))
+        dot_ac = sum(x * y for x, y in zip(a, c, strict=True))
         self.assertGreater(dot_ab, dot_ac)
 
     def test_fixture_eval_end_to_end_and_ask(self):
