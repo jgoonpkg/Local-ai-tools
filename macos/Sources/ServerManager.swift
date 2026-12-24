@@ -33,7 +33,7 @@ public struct StackProfile: Codable {
 public final class ServerManager: ObservableObject {
     private var isHydratingConfig = false
 
-    @Published public var pythonPath: String = UserDefaults.standard.string(forKey: "lai_python") ?? "~/local-ai/.venv/bin/python" {
+    @Published public var pythonPath: String = UserDefaults.standard.string(forKey: "lai_python") ?? Engine.defaultPython {
         didSet { UserDefaults.standard.set(pythonPath, forKey: "lai_python") }
     }
     @Published public var serverModule: String = UserDefaults.standard.string(forKey: "lai_module") ?? "mlx_vlm.server" {
@@ -67,7 +67,7 @@ public final class ServerManager: ObservableObject {
     }
 
     // Router
-    @Published public var routerEnabled: Bool = UserDefaults.standard.object(forKey: "lai_router_on") as? Bool ?? true {
+    @Published public var routerEnabled: Bool = UserDefaults.standard.object(forKey: "lai_router_on") as? Bool ?? hasFolder("router") {
         didSet { UserDefaults.standard.set(routerEnabled, forKey: "lai_router_on"); syncStackConfig() }
     }
     @Published public var routerModel: String = UserDefaults.standard.string(forKey: "lai_router_model") ?? "~/local-ai/models/router" {
@@ -84,7 +84,7 @@ public final class ServerManager: ObservableObject {
     }
 
     // Embedder
-    @Published public var embedEnabled: Bool = UserDefaults.standard.object(forKey: "lai_embed_on") as? Bool ?? true {
+    @Published public var embedEnabled: Bool = UserDefaults.standard.object(forKey: "lai_embed_on") as? Bool ?? hasFolder("embedder") {
         didSet { UserDefaults.standard.set(embedEnabled, forKey: "lai_embed_on"); syncStackConfig() }
     }
     @Published public var embedModel: String = UserDefaults.standard.string(forKey: "lai_embed_model") ?? "~/local-ai/models/embedder" {
@@ -114,7 +114,7 @@ public final class ServerManager: ObservableObject {
     @Published public var autoStartOnLaunch: Bool = UserDefaults.standard.bool(forKey: "lai_auto_start") {
         didSet { UserDefaults.standard.set(autoStartOnLaunch, forKey: "lai_auto_start") }
     }
-    @Published public var stopOnQuit: Bool = UserDefaults.standard.bool(forKey: "lai_stop_quit") {
+    @Published public var stopOnQuit: Bool = UserDefaults.standard.object(forKey: "lai_stop_quit") as? Bool ?? true {
         didSet { UserDefaults.standard.set(stopOnQuit, forKey: "lai_stop_quit") }
     }
 
@@ -149,10 +149,10 @@ public final class ServerManager: ObservableObject {
     public init() {
         loadStackConfigIfPresent()
         // Known before the first health check answers, so auto-start can't launch a second copy.
-        if isPidAlive("server") { mainStatus = .loading }
-        if isPidAlive("router") { routerStatus = .loading }
-        if isPidAlive("embedder") { embedderStatus = .loading }
-        for extra in extras where isPidAlive(extra.processName) { extraStatus[extra.id] = .loading }
+        if isAlive("server") { mainStatus = .loading }
+        if isAlive("router") { routerStatus = .loading }
+        if isAlive("embedder") { embedderStatus = .loading }
+        for extra in extras where isAlive(extra.processName) { extraStatus[extra.id] = .loading }
         refreshStatus()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             self?.refreshStatus()
@@ -281,12 +281,14 @@ public final class ServerManager: ObservableObject {
         (try? String(contentsOfFile: path, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
 
-    private func isPidAlive(_ name: String) -> Bool {
+    var isServerAlive: Bool { isAlive("server") }
+
+    func isAlive(_ name: String) -> Bool {
         guard let pid = readPid(pidFile(name)), pid > 0 else { return false }
         return isOurProcess(pid, pidFile: pidFile(name))
     }
 
-    private func checkHealth(port: String) async -> Bool {
+    func checkHealth(port: String) async -> Bool {
         guard let url = URL(string: "http://127.0.0.1:\(port.trimmingCharacters(in: .whitespaces))/health") else { return false }
         var req = URLRequest(url: url, timeoutInterval: 1.2)
         req.httpMethod = "GET"
@@ -339,11 +341,11 @@ public final class ServerManager: ObservableObject {
             let upExtras = up
             await MainActor.run {
                 self.extraStatus = Dictionary(uniqueKeysWithValues: extraList.map {
-                    ($0.id, upExtras[$0.id] == true ? .online : (self.isPidAlive($0.processName) ? .loading : .offline))
+                    ($0.id, upExtras[$0.id] == true ? .online : (self.isAlive($0.processName) ? .loading : .offline))
                 })
-                self.mainStatus = mUp ? .online : (self.isPidAlive("server") ? .loading : .offline)
-                self.routerStatus = !rOn ? .offline : (rUp ? .online : (self.isPidAlive("router") ? .loading : .offline))
-                self.embedderStatus = !eOn ? .offline : (eUp ? .online : (self.isPidAlive("embedder") ? .loading : .offline))
+                self.mainStatus = mUp ? .online : (self.isAlive("server") ? .loading : .offline)
+                self.routerStatus = !rOn ? .offline : (rUp ? .online : (self.isAlive("router") ? .loading : .offline))
+                self.embedderStatus = !eOn ? .offline : (eUp ? .online : (self.isAlive("embedder") ? .loading : .offline))
                 self.memorySummary = mem
                 self.refreshLogTail()
             }
@@ -384,11 +386,35 @@ public final class ServerManager: ObservableObject {
         raw.split(whereSeparator: { $0.isWhitespace }).map(String.init)
     }
 
-    public func startMain() {
+    /// The helpers are off until someone adds a model for them, so a new Mac doesn't try to start what it doesn't have.
+    private static func hasFolder(_ name: String) -> Bool {
+        FileManager.default.fileExists(atPath: ("~/local-ai/models/\(name)" as NSString).expandingTildeInPath)
+    }
+
+    /// Nil, with a message, if nothing can run yet.
+    func python() -> String? {
         let py = expand(pythonPath)
-        guard FileManager.default.isExecutableFile(atPath: py) else { statusMessage = "Python not found at \(py)"; return }
+        if FileManager.default.isExecutableFile(atPath: py) { return py }
+        statusMessage = pythonPath == Engine.defaultPython ? "Nothing is set up yet. Open Models and click Set Up."
+            : "Python not found at \(py). Check Settings → Runtime."
+        return nil
+    }
+
+    var needsSetup: Bool { isMissing(mainModel) }
+
+    /// Only a path can be checked; anything else is a Hugging Face name.
+    private func isMissing(_ model: String) -> Bool {
+        expand(model).isEmpty || expand(model).hasPrefix("/") && !FileManager.default.fileExists(atPath: expand(model))
+    }
+
+    public func startMain() {
+        guard let py = python() else { return }
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
         guard mainStatus == .offline else { return }
+        guard !isMissing(mainModel) else {
+            statusMessage = "The main model is missing. Open Models and set one up."
+            return
+        }
         var args = ["-m", serverModule, "--host", bindHost, "--port", mainPort.trimmingCharacters(in: .whitespaces), "--model", expand(mainModel)]
         if serverModule == "mlx_vlm.server" {
             if !mainKVSize.isEmpty { args += ["--max-kv-size", mainKVSize] }
@@ -416,10 +442,10 @@ public final class ServerManager: ObservableObject {
     }
 
     public func startRouter() {
-        let py = expand(pythonPath)
-        guard FileManager.default.isExecutableFile(atPath: py) else { statusMessage = "Python not found at \(py)"; return }
+        guard let py = python() else { return }
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
         guard routerEnabled && routerStatus == .offline else { return }
+        guard !isMissing(routerModel) else { statusMessage = "The router's model is missing. Choose one in Settings → Router, or turn it off."; return }
         // A reranker loaded with --model is loaded a second time by /v1/rerank.
         let isReranker = serverModule == "mlx_vlm.server"
             && (expand(routerModel) as NSString).lastPathComponent.lowercased().contains("reranker")
@@ -444,11 +470,11 @@ public final class ServerManager: ObservableObject {
     }
 
     public func startEmbedder() {
-        let py = expand(pythonPath)
-        guard FileManager.default.isExecutableFile(atPath: py) else { statusMessage = "Python not found at \(py)"; return }
+        guard let py = python() else { return }
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
         let emb = expand(embedModel)
-        guard embedEnabled && embedderStatus == .offline && !emb.isEmpty else { return }
+        guard embedEnabled && embedderStatus == .offline else { return }
+        guard !isMissing(emb) else { statusMessage = "The embedder's model is missing. Choose one in Settings → Embedder, or turn it off."; return }
         var args = ["-m", serverModule, "--host", bindHost, "--port", embedPort.trimmingCharacters(in: .whitespaces), "--embedding-model", emb]
         args += splitFlags(embedExtraFlags)
         if spawnServer(name: "embedder", python: py, args: args, env: ProcessInfo.processInfo.environment) {
@@ -464,17 +490,40 @@ public final class ServerManager: ObservableObject {
         embedderStatus = .offline
     }
 
+    /// Lets other apps use the picture model on port 8084. It holds no model until one of them asks for a picture.
+    func startJobs() {
+        ModelSetup.shared.rescan()
+        let py = expand(pythonPath), script = Engine.script("jobs_server.py")
+        stopServer(name: "jobs", sync: true)
+        guard let model = ModelSetup.shared.folder(for: .images), FileManager.default.isExecutableFile(atPath: py),
+              FileManager.default.fileExists(atPath: script) else { return }
+        _ = spawnServer(name: "jobs", python: py, args: [script, "8084", "images=" + model],
+                        // A cache file written next to the script would break the app's signature.
+                        env: ProcessInfo.processInfo.environment.merging(["PYTHONDONTWRITEBYTECODE": "1"]) { $1 })
+    }
+
+    /// A short-lived server for one image, voice, transcription or reading job. It never goes online or on the network.
+    func startTools(port: UInt16) -> Bool {
+        guard let py = python() else { return false }
+        try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
+        return spawnServer(name: "tools", python: py, args: ["-m", "mlx_vlm.server", "--host", "127.0.0.1", "--port", String(port)],
+                           env: ProcessInfo.processInfo.environment.merging(["HF_HUB_OFFLINE": "1"]) { $1 })
+    }
+
     public func startStack() {
+        statusMessage = "Starting enabled servers..."  // first, so a problem below replaces it
         startMain()
         if routerEnabled { startRouter() }
         if embedEnabled { startEmbedder() }
         extras.forEach { startExtra($0) }
-        statusMessage = "Starting enabled servers..."
+        startJobs()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.refreshStatus() }
     }
 
     public func stopStack(onlyIfStartedByApp: Bool = false, wait: Bool = false) {
         let sync = wait
+        stopServer(name: "tools", sync: sync)
+        stopServer(name: "jobs", sync: sync)
         for extra in extras where !onlyIfStartedByApp || startedExtras.contains(extra.id) { stopExtra(extra, sync: sync) }
         if !onlyIfStartedByApp || didStartMain { stopServer(name: "server", sync: sync); didStartMain = false; mainStatus = .offline }
         if !onlyIfStartedByApp || didStartRouter { stopServer(name: "router", sync: sync); didStartRouter = false; routerStatus = .offline }
@@ -494,6 +543,10 @@ public final class ServerManager: ObservableObject {
     }
 
     public func applyPreset(_ mode: String) {
+        if mode != "max", isMissing(routerModel) || isMissing(embedModel) {
+            statusMessage = "This preset also needs a router and an embedder model. Choose them in Settings first."
+            return
+        }
         switch mode {
         case "full":
             routerEnabled = true
@@ -535,9 +588,9 @@ public final class ServerManager: ObservableObject {
         // mlx_vlm lets any website call it, so it is only started through the wrapper that removes that.
         var arguments = args
         if args.starts(with: ["-m", "mlx_vlm.server"]) {
-            let wrapper = expand("~/local-ai/app/mlx_server.py")
+            let wrapper = Engine.script("mlx_server.py")
             guard FileManager.default.fileExists(atPath: wrapper) else {
-                statusMessage = "Not starting \(name): \(wrapper) is missing; update the repository"
+                statusMessage = "Not starting \(name): \(wrapper) is missing. Download Local AI again."
                 return false
             }
             arguments.replaceSubrange(0..<2, with: [wrapper])

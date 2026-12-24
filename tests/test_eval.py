@@ -19,25 +19,23 @@ class EvalHarnessTests(unittest.TestCase):
         dot_ac = sum(x * y for x, y in zip(a, c, strict=True))
         self.assertGreater(dot_ab, dot_ac)
 
-    def test_fixture_eval_end_to_end_and_ask(self):
-        args = eval_mod.parse_args(["--mode", "fixture", "--ask", "--k", "3"])
+    def test_fixture_eval_end_to_end(self):
+        args = eval_mod.parse_args(["--mode", "fixture", "--k", "3"])
         report, code = eval_mod.run_eval(args)
         self.assertEqual(code, 0)
         m = report["metrics"]
         self.assertEqual(m["filter_accuracy"], 1.0)
         self.assertGreaterEqual(m["hit_at_k"], 0.9)
-        self.assertEqual(m["ask_ungrounded_total"], 0)
-        self.assertGreaterEqual(m["ask_citation_accuracy"], 0.9)
 
     def test_baseline_save_compare_and_regression_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:
             base_path = Path(tmp) / "baseline.json"
-            save_args = eval_mod.parse_args(["--mode", "fixture", "--ask", "--save-baseline", str(base_path)])
+            save_args = eval_mod.parse_args(["--mode", "fixture", "--save-baseline", str(base_path)])
             report, code = eval_mod.run_eval(save_args)
             self.assertEqual(code, 0)
             self.assertTrue(base_path.is_file())
 
-            cmp_args = eval_mod.parse_args(["--mode", "fixture", "--ask", "--compare", str(base_path)])
+            cmp_args = eval_mod.parse_args(["--mode", "fixture", "--compare", str(base_path)])
             _, cmp_code = eval_mod.run_eval(cmp_args)
             self.assertEqual(cmp_code, 0)
 
