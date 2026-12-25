@@ -36,6 +36,14 @@ class TestStackCLI(unittest.TestCase):
         self.assertIn("42", specs[0].cmd)
         self.assertIn("--embeddings", specs[2].cmd)
 
+    def test_prompt_cache_is_saved_before_the_think_block(self):
+        cfg = stack.default_config()
+        _, specs = stack.plan_processes("Darwin", "arm64", cfg, python_exe="/py")
+        self.assertEqual(specs[0].env["APC_CHECKPOINT_GUARD_TOKENS"], "4")
+        cfg["apc"] = False
+        _, specs = stack.plan_processes("Darwin", "arm64", cfg, python_exe="/py")
+        self.assertFalse(specs[0].env)
+
     def test_empty_kv_bits_and_reranker_router(self):
         cfg = stack.default_config()
         cfg["kv_bits"] = ""

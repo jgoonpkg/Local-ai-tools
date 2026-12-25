@@ -130,7 +130,10 @@ def plan_processes(
             ]
             if str(cfg.get("kv_bits", "4")):  # empty keeps the KV cache unquantized (fp16)
                 cmd += ["--kv-bits", str(cfg.get("kv_bits", "4"))]
-            env = {"APC_ENABLED": "1", "APC_NUM_BLOCKS": "64"} if cfg.get("apc", True) else {}
+            # Qwen's template drops the 4-token empty think block from past turns, so save the cache before it.
+            env = {
+                "APC_ENABLED": "1", "APC_NUM_BLOCKS": "64", "APC_CHECKPOINT_GUARD_TOKENS": "4",
+            } if cfg.get("apc", True) else {}
             specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd, env))
         if cfg["router"].get("enabled", True):
             cmd = [
