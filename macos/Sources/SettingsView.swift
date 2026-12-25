@@ -173,14 +173,33 @@ struct SettingsView: View {
             field("Port", text: $manager.mainPort, prompt: "8080")
         }
         if manager.serverModule == "mlx_vlm.server" {
-            Section("Generation") {
-                field("KV size", text: $manager.mainKVSize, prompt: "24576")
-                field("KV bits", text: $manager.kvBits, prompt: "4")
-                field("Thinking budget", text: $manager.thinkingBudget, prompt: "1024")
-                Toggle("Enable APC (prefix cache, 64 blocks)", isOn: $manager.apcEnabled)
+            Section {
+                choice("Longest answer", "Longer answers take more time and memory. Never more than half of what it can read at once.",
+                       $manager.maxTokens, [("auto", "Automatic"), ("2048", "Short"), ("4096", "Medium"), ("8192", "Long")])
+                    .help("Max tokens. Automatic is a quarter of the KV size, up to 8,192. Apps that send their own limit still use it.")
+                field("How much it can read at once", "In tokens, about ¾ of a word each. Higher uses more memory.",
+                      text: $manager.mainKVSize, prompt: "24576")
+                    .help("KV size (--max-kv-size)")
+                field("Thinking limit", "In tokens. Higher lets it think longer before it answers, which is slower.",
+                      text: $manager.thinkingBudget, prompt: "1024")
+                    .help("Thinking budget (--thinking-budget)")
+                Toggle(isOn: $manager.apcEnabled) {
+                    Text("Remember the chat for faster replies")
+                    Text("Follow-up messages don't read the whole chat again.")
+                }
+                .help("APC: prefix cache, 64 blocks")
+            } header: {
+                Text("Answers")
+            } footer: {
+                Text("Stop and start the main model to apply changes.")
             }
         }
         Section("Advanced") {
+            if manager.serverModule == "mlx_vlm.server" {
+                choice("Memory saver", "Stores the chat in less memory. Stronger can make answers slightly worse.",
+                       $manager.kvBits, [("", "Off"), ("8", "Light"), ("4", "Strong")])
+                    .help("KV bits (--kv-bits). Light is 8-bit, Strong is 4-bit.")
+            }
             field("Extra flags", text: $manager.mainExtraFlags, prompt: "e.g. --draft-model …")
         }
     }
@@ -196,7 +215,8 @@ struct SettingsView: View {
                 }
                 field("Port", text: $manager.routerPort, prompt: "8081")
                 if manager.serverModule == "mlx_vlm.server" {
-                    field("KV size", text: $manager.routerKVSize, prompt: "8192")
+                    field("How much it can read at once", "In tokens. Higher uses more memory.", text: $manager.routerKVSize, prompt: "8192")
+                        .help("KV size (--max-kv-size)")
                 }
                 field("Extra flags", text: $manager.routerExtraFlags, prompt: "Optional CLI flags")
             }
@@ -218,11 +238,27 @@ struct SettingsView: View {
         }
     }
 
-    private func field(_ title: String, text: Binding<String>, prompt: String) -> some View {
-        LabeledContent(title) {
+    private func field(_ title: String, _ detail: String? = nil, text: Binding<String>, prompt: String) -> some View {
+        LabeledContent {
             TextField(title, text: text, prompt: Text(prompt))
                 .labelsHidden()
                 .multilineTextAlignment(.trailing)
+        } label: {
+            Text(title)
+            if let detail { Text(detail) }
+        }
+    }
+
+    private func choice(_ title: String, _ detail: String, _ value: Binding<String>, _ options: [(tag: String, name: String)]) -> some View {
+        Picker(selection: value) {
+            ForEach(options, id: \.tag) { Text($0.name).tag($0.tag) }
+            // A value set in stack.json or an older version stays visible and selected.
+            if !options.contains(where: { $0.tag == value.wrappedValue }) {
+                Text("Custom (\(value.wrappedValue))").tag(value.wrappedValue)
+            }
+        } label: {
+            Text(title)
+            Text(detail)
         }
     }
 
