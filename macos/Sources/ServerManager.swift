@@ -9,6 +9,14 @@ public enum ServerStatus: String {
     case online = "Online"
 }
 
+/// Engine answers stop at 2,048 tokens unless told otherwise; a quarter of the context lets answers run longer without crowding the prompt.
+func mlxMaxTokensDefault(contextSize: String) -> Int? {
+    guard let ctx = Int(contextSize.trimmingCharacters(in: .whitespaces)) else { return 8192 }
+    let quarter = ctx / 4
+    guard quarter >= 2048 else { return nil }
+    return min(quarter, 8192)
+}
+
 public struct StackProfile: Codable {
     public var mainModel: String
     public var mainPort: String
@@ -427,6 +435,10 @@ public final class ServerManager: ObservableObject {
         if apcEnabled && serverModule == "mlx_vlm.server" {
             env["APC_ENABLED"] = "1"
             env["APC_NUM_BLOCKS"] = "64"
+        }
+        if serverModule == "mlx_vlm.server", env["MLX_VLM_MAX_TOKENS"] == nil,
+           let maxTokens = mlxMaxTokensDefault(contextSize: mainKVSize) {
+            env["MLX_VLM_MAX_TOKENS"] = String(maxTokens)
         }
         if spawnServer(name: "server", python: py, args: args, env: env) {
             didStartMain = true
