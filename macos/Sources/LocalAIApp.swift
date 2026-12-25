@@ -200,7 +200,7 @@ extension ServerManager {
         let oldKV = mainKVSize
         applyPreset(id)
         if id != "light", wasRunning, mainKVSize != oldKV {
-            statusMessage = "Stop and start Main Model to apply the new KV size"
+            statusMessage = "Stop and start Main Model to apply the new reading size"
         }
     }
 

@@ -17,6 +17,13 @@ func mlxMaxTokensDefault(contextSize: String) -> Int? {
     return min(quarter, 8192)
 }
 
+/// The engine's answer limit for a "Longest answer" choice: "auto" or a number of tokens. Matches answer_limit in app/stack.py.
+func mlxMaxTokens(choice: String, contextSize: String) -> Int? {
+    guard let tokens = Int(choice), tokens > 0 else { return mlxMaxTokensDefault(contextSize: contextSize) }
+    guard let ctx = Int(contextSize.trimmingCharacters(in: .whitespaces)), ctx > 1 else { return tokens }
+    return min(tokens, ctx / 2)  // leave room for the question
+}
+
 public struct StackProfile: Codable {
     public var mainModel: String
     public var mainPort: String
@@ -36,6 +43,7 @@ public struct StackProfile: Codable {
     public var embedExtraFlags: String
     public var allowLAN: Bool
     public var extras: [ExtraModel]?  // absent in profiles saved before extra models
+    public var maxTokens: String?  // absent in profiles saved before the longest answer setting
 }
 
 public final class ServerManager: ObservableObject {
@@ -66,6 +74,9 @@ public final class ServerManager: ObservableObject {
     }
     @Published public var thinkingBudget: String = UserDefaults.standard.string(forKey: "lai_think") ?? "1024" {
         didSet { UserDefaults.standard.set(thinkingBudget, forKey: "lai_think"); syncStackConfig() }
+    }
+    @Published public var maxTokens: String = UserDefaults.standard.string(forKey: "lai_max_tokens") ?? "auto" {
+        didSet { UserDefaults.standard.set(maxTokens, forKey: "lai_max_tokens"); syncStackConfig() }
     }
     @Published public var apcEnabled: Bool = UserDefaults.standard.object(forKey: "lai_apc") as? Bool ?? true {
         didSet { UserDefaults.standard.set(apcEnabled, forKey: "lai_apc"); syncStackConfig() }
@@ -187,6 +198,8 @@ public final class ServerManager: ObservableObject {
         else if let bits = json["kv_bits"] as? Int { kvBits = String(bits) }
         if let think = json["thinking_budget"] as? String { thinkingBudget = think }
         else if let think = json["thinking_budget"] as? Int { thinkingBudget = String(think) }
+        if let tokens = json["max_tokens"] as? String { maxTokens = tokens }
+        else if let tokens = json["max_tokens"] as? Int { maxTokens = String(tokens) }
         if let apc = json["apc"] as? Bool { apcEnabled = apc }
         if let logs = json["logs_dir"] as? String, !logs.isEmpty { logsDir = logs }
 
@@ -228,6 +241,7 @@ public final class ServerManager: ObservableObject {
         json["router_ctx"] = Int(routerKVSize.trimmingCharacters(in: .whitespaces)) ?? 8192
         json["kv_bits"] = kvBits.trimmingCharacters(in: .whitespaces)
         json["thinking_budget"] = thinkingBudget.trimmingCharacters(in: .whitespaces)
+        json["max_tokens"] = maxTokens
         json["apc"] = apcEnabled
         json["logs_dir"] = expand(logsDir)
 
@@ -438,9 +452,9 @@ public final class ServerManager: ObservableObject {
             // Qwen's template drops the 4-token empty think block from past turns, so save the cache before it.
             env["APC_CHECKPOINT_GUARD_TOKENS"] = "4"
         }
-        if serverModule == "mlx_vlm.server", env["MLX_VLM_MAX_TOKENS"] == nil,
-           let maxTokens = mlxMaxTokensDefault(contextSize: mainKVSize) {
-            env["MLX_VLM_MAX_TOKENS"] = String(maxTokens)
+        if serverModule == "mlx_vlm.server", maxTokens != "auto" || env["MLX_VLM_MAX_TOKENS"] == nil,
+           let limit = mlxMaxTokens(choice: maxTokens, contextSize: mainKVSize) {
+            env["MLX_VLM_MAX_TOKENS"] = String(limit)
         }
         if spawnServer(name: "server", python: py, args: args, env: env) {
             didStartMain = true

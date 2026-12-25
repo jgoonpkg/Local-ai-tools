@@ -40,7 +40,7 @@ extension ServerManager {
             routerEnabled: routerEnabled, routerModel: routerModel, routerPort: routerPort,
             routerKVSize: routerKVSize, routerExtraFlags: routerExtraFlags,
             embedEnabled: embedEnabled, embedModel: embedModel, embedPort: embedPort,
-            embedExtraFlags: embedExtraFlags, allowLAN: allowLAN, extras: extras
+            embedExtraFlags: embedExtraFlags, allowLAN: allowLAN, extras: extras, maxTokens: maxTokens
         )
     }
 
@@ -75,6 +75,7 @@ extension ServerManager {
         embedEnabled = p.embedEnabled; embedModel = p.embedModel; embedPort = p.embedPort
         embedExtraFlags = p.embedExtraFlags; allowLAN = p.allowLAN
         extras = p.extras ?? []
+        maxTokens = p.maxTokens ?? "auto"
         if wasRunning { startStack() }
         statusMessage = "Preset: \(preset.name)"
     }
