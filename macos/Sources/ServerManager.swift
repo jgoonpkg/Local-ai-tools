@@ -505,14 +505,6 @@ public final class ServerManager: ObservableObject {
                         env: ProcessInfo.processInfo.environment.merging(["PYTHONDONTWRITEBYTECODE": "1"]) { $1 })
     }
 
-    /// A short-lived server for one image, voice, transcription or reading job. It never goes online or on the network.
-    func startTools(port: UInt16) -> Bool {
-        guard let py = python() else { return false }
-        try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
-        return spawnServer(name: "tools", python: py, args: ["-m", "mlx_vlm.server", "--host", "127.0.0.1", "--port", String(port)],
-                           env: ProcessInfo.processInfo.environment.merging(["HF_HUB_OFFLINE": "1"]) { $1 })
-    }
-
     public func startStack() {
         statusMessage = "Starting enabled servers..."  // first, so a problem below replaces it
         startMain()
@@ -525,7 +517,6 @@ public final class ServerManager: ObservableObject {
 
     public func stopStack(onlyIfStartedByApp: Bool = false, wait: Bool = false) {
         let sync = wait
-        stopServer(name: "tools", sync: sync)
         stopServer(name: "jobs", sync: sync)
         for extra in extras where !onlyIfStartedByApp || startedExtras.contains(extra.id) { stopExtra(extra, sync: sync) }
         if !onlyIfStartedByApp || didStartMain { stopServer(name: "server", sync: sync); didStartMain = false; mainStatus = .offline }
