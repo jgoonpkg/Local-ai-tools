@@ -9,6 +9,21 @@ public enum ServerStatus: String {
     case online = "Online"
 }
 
+/// Engine answers stop at 2,048 tokens unless told otherwise; a quarter of the context lets answers run longer without crowding the prompt.
+func mlxMaxTokensDefault(contextSize: String) -> Int? {
+    guard let ctx = Int(contextSize.trimmingCharacters(in: .whitespaces)) else { return 8192 }
+    let quarter = ctx / 4
+    guard quarter >= 2048 else { return nil }
+    return min(quarter, 8192)
+}
+
+/// The engine's answer limit for a "Longest answer" choice: "auto" or a number of tokens. Matches answer_limit in app/stack.py.
+func mlxMaxTokens(choice: String, contextSize: String) -> Int? {
+    guard let tokens = Int(choice), tokens > 0 else { return mlxMaxTokensDefault(contextSize: contextSize) }
+    guard let ctx = Int(contextSize.trimmingCharacters(in: .whitespaces)), ctx > 1 else { return tokens }
+    return min(tokens, ctx / 2)  // leave room for the question
+}
+
 public struct StackProfile: Codable {
     public var mainModel: String
     public var mainPort: String
@@ -28,6 +43,7 @@ public struct StackProfile: Codable {
     public var embedExtraFlags: String
     public var allowLAN: Bool
     public var extras: [ExtraModel]?  // absent in profiles saved before extra models
+    public var maxTokens: String?  // absent in profiles saved before the longest answer setting
 }
 
 public final class ServerManager: ObservableObject {
@@ -58,6 +74,9 @@ public final class ServerManager: ObservableObject {
     }
     @Published public var thinkingBudget: String = UserDefaults.standard.string(forKey: "lai_think") ?? "1024" {
         didSet { UserDefaults.standard.set(thinkingBudget, forKey: "lai_think"); syncStackConfig() }
+    }
+    @Published public var maxTokens: String = UserDefaults.standard.string(forKey: "lai_max_tokens") ?? "auto" {
+        didSet { UserDefaults.standard.set(maxTokens, forKey: "lai_max_tokens"); syncStackConfig() }
     }
     @Published public var apcEnabled: Bool = UserDefaults.standard.object(forKey: "lai_apc") as? Bool ?? true {
         didSet { UserDefaults.standard.set(apcEnabled, forKey: "lai_apc"); syncStackConfig() }
@@ -179,6 +198,8 @@ public final class ServerManager: ObservableObject {
         else if let bits = json["kv_bits"] as? Int { kvBits = String(bits) }
         if let think = json["thinking_budget"] as? String { thinkingBudget = think }
         else if let think = json["thinking_budget"] as? Int { thinkingBudget = String(think) }
+        if let tokens = json["max_tokens"] as? String { maxTokens = tokens }
+        else if let tokens = json["max_tokens"] as? Int { maxTokens = String(tokens) }
         if let apc = json["apc"] as? Bool { apcEnabled = apc }
         if let logs = json["logs_dir"] as? String, !logs.isEmpty { logsDir = logs }
 
@@ -220,6 +241,7 @@ public final class ServerManager: ObservableObject {
         json["router_ctx"] = Int(routerKVSize.trimmingCharacters(in: .whitespaces)) ?? 8192
         json["kv_bits"] = kvBits.trimmingCharacters(in: .whitespaces)
         json["thinking_budget"] = thinkingBudget.trimmingCharacters(in: .whitespaces)
+        json["max_tokens"] = maxTokens
         json["apc"] = apcEnabled
         json["logs_dir"] = expand(logsDir)
 
@@ -427,6 +449,12 @@ public final class ServerManager: ObservableObject {
         if apcEnabled && serverModule == "mlx_vlm.server" {
             env["APC_ENABLED"] = "1"
             env["APC_NUM_BLOCKS"] = "64"
+            // Qwen's template drops the 4-token empty think block from past turns, so save the cache before it.
+            env["APC_CHECKPOINT_GUARD_TOKENS"] = "4"
+        }
+        if serverModule == "mlx_vlm.server", maxTokens != "auto" || env["MLX_VLM_MAX_TOKENS"] == nil,
+           let limit = mlxMaxTokens(choice: maxTokens, contextSize: mainKVSize) {
+            env["MLX_VLM_MAX_TOKENS"] = String(limit)
         }
         if spawnServer(name: "server", python: py, args: args, env: env) {
             didStartMain = true
@@ -490,24 +518,19 @@ public final class ServerManager: ObservableObject {
         embedderStatus = .offline
     }
 
-    /// Lets other apps use the picture model on port 8084. It holds no model until one of them asks for a picture.
+    /// Lets other apps use the set-up picture, voice, transcription and reading models on port 8084. It holds no model until one of them is asked for.
     func startJobs() {
         ModelSetup.shared.rescan()
         let py = expand(pythonPath), script = Engine.script("jobs_server.py")
         stopServer(name: "jobs", sync: true)
-        guard let model = ModelSetup.shared.folder(for: .images), FileManager.default.isExecutableFile(atPath: py),
+        let models = Job.allCases.filter { $0 != .chat }.compactMap { job in
+            ModelSetup.shared.folder(for: job).map { "\(job.rawValue)=\($0)" }
+        }
+        guard !models.isEmpty, FileManager.default.isExecutableFile(atPath: py),
               FileManager.default.fileExists(atPath: script) else { return }
-        _ = spawnServer(name: "jobs", python: py, args: [script, "8084", "images=" + model],
+        _ = spawnServer(name: "jobs", python: py, args: [script, "8084"] + models,
                         // A cache file written next to the script would break the app's signature.
                         env: ProcessInfo.processInfo.environment.merging(["PYTHONDONTWRITEBYTECODE": "1"]) { $1 })
-    }
-
-    /// A short-lived server for one image, voice, transcription or reading job. It never goes online or on the network.
-    func startTools(port: UInt16) -> Bool {
-        guard let py = python() else { return false }
-        try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
-        return spawnServer(name: "tools", python: py, args: ["-m", "mlx_vlm.server", "--host", "127.0.0.1", "--port", String(port)],
-                           env: ProcessInfo.processInfo.environment.merging(["HF_HUB_OFFLINE": "1"]) { $1 })
     }
 
     public func startStack() {
@@ -522,7 +545,6 @@ public final class ServerManager: ObservableObject {
 
     public func stopStack(onlyIfStartedByApp: Bool = false, wait: Bool = false) {
         let sync = wait
-        stopServer(name: "tools", sync: sync)
         stopServer(name: "jobs", sync: sync)
         for extra in extras where !onlyIfStartedByApp || startedExtras.contains(extra.id) { stopExtra(extra, sync: sync) }
         if !onlyIfStartedByApp || didStartMain { stopServer(name: "server", sync: sync); didStartMain = false; mainStatus = .offline }

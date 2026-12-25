@@ -11,6 +11,11 @@ let package = Package(
         .executableTarget(
             name: "LocalAI",
             path: "Sources"
+        ),
+        .testTarget(
+            name: "LocalAITests",
+            dependencies: ["LocalAI"],
+            path: "Tests/LocalAITests"
         )
     ],
     swiftLanguageModes: [.v5]

@@ -9,6 +9,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import stack
@@ -35,6 +36,34 @@ class TestStackCLI(unittest.TestCase):
         self.assertIn("-np", specs[0].cmd)
         self.assertIn("42", specs[0].cmd)
         self.assertIn("--embeddings", specs[2].cmd)
+
+    def test_prompt_cache_is_saved_before_the_think_block(self):
+        cfg = stack.default_config()
+        _, specs = stack.plan_processes("Darwin", "arm64", cfg, python_exe="/py")
+        self.assertEqual(specs[0].env["APC_CHECKPOINT_GUARD_TOKENS"], "4")
+        cfg["apc"] = False
+        _, specs = stack.plan_processes("Darwin", "arm64", cfg, python_exe="/py")
+        self.assertFalse(specs[0].env)
+
+    def test_longest_answer(self):
+        def flag(**changes):
+            cfg = {**stack.default_config(), **changes}
+            cmd = stack.plan_processes("Darwin", "arm64", cfg, python_exe="/py")[1][0].cmd
+            return cmd[cmd.index("--max-tokens") + 1] if "--max-tokens" in cmd else None
+
+        with mock.patch.dict(os.environ):
+            os.environ.pop("MLX_VLM_MAX_TOKENS", None)
+            self.assertEqual(flag(), "6144")
+            self.assertEqual(flag(ctx=999999), "8192")
+            self.assertIsNone(flag(ctx=8191))
+            self.assertEqual(flag(max_tokens="4096"), "4096")
+            self.assertEqual(flag(max_tokens=8192, ctx=8192), "4096")
+            for bad in ("long", "", 0, -5, None):
+                with self.assertRaisesRegex(ValueError, "max_tokens"):
+                    flag(max_tokens=bad)
+            os.environ["MLX_VLM_MAX_TOKENS"] = "3000"
+            self.assertIsNone(flag())
+            self.assertEqual(flag(max_tokens="4096"), "4096")
 
     def test_empty_kv_bits_and_reranker_router(self):
         cfg = stack.default_config()
