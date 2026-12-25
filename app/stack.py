@@ -41,6 +41,7 @@ def default_config() -> dict:
         "ngl": 99,
         "kv_bits": "4",
         "thinking_budget": "1024",
+        "max_tokens": "auto",  # longest answer: auto | a number of tokens
         "apc": True,
         "logs_dir": str(DEFAULT_BASE / "logs"),
         "main": {"enabled": True, "port": 8080, "model": str(DEFAULT_BASE / "models/main-lm")},
@@ -98,6 +99,20 @@ def _router_model_flag(model: str) -> str:
     return "--reranker-model" if "reranker" in Path(model).name.lower() else "--model"
 
 
+def answer_limit(ctx: int, choice: object) -> int | None:
+    """Longest answer in tokens, or None for the engine's own 2,048. Matches mlxMaxTokens in the Mac app."""
+    if str(choice).strip() == "auto":
+        quarter = ctx // 4
+        return min(quarter, 8192) if quarter >= 2048 else None
+    try:
+        tokens = int(str(choice))
+    except ValueError:
+        tokens = 0
+    if tokens < 1:
+        raise ValueError(f'"max_tokens" in stack.json must be "auto" or a number above 0, not {choice!r}')
+    return min(tokens, ctx // 2) if ctx > 1 else tokens  # leave room for the question
+
+
 def plan_processes(
     os_name: str,
     arch: str,
@@ -130,7 +145,15 @@ def plan_processes(
             ]
             if str(cfg.get("kv_bits", "4")):  # empty keeps the KV cache unquantized (fp16)
                 cmd += ["--kv-bits", str(cfg.get("kv_bits", "4"))]
-            env = {"APC_ENABLED": "1", "APC_NUM_BLOCKS": "64"} if cfg.get("apc", True) else {}
+            choice = cfg.get("max_tokens", "auto")
+            limit = answer_limit(ctx, choice)
+            # Automatic gives way to a limit the user exported; a chosen length wins.
+            if limit and not (str(choice).strip() == "auto" and os.environ.get("MLX_VLM_MAX_TOKENS")):
+                cmd += ["--max-tokens", str(limit)]
+            # Qwen's template drops the 4-token empty think block from past turns, so save the cache before it.
+            env = {
+                "APC_ENABLED": "1", "APC_NUM_BLOCKS": "64", "APC_CHECKPOINT_GUARD_TOKENS": "4",
+            } if cfg.get("apc", True) else {}
             specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd, env))
         if cfg["router"].get("enabled", True):
             cmd = [

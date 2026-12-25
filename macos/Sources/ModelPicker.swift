@@ -87,6 +87,7 @@ extension CatalogModel {
         assert(pick(128, gpu: 96) == "Qwen3.5 122B")
         assert(pick(2, gpu: 1) == nil)
         assert(Set(all.map(\.folder)).count == all.count)
+        assert(Job.allCases.allSatisfy { job in all.contains { $0.job == job } })
     }()
     #endif
 }
@@ -162,7 +163,7 @@ final class ModelSetup: ObservableObject {
                 try await use(folder, model)
             } else {
                 message = "\(model.name) is ready."
-                if model.job == .images { manager.startJobs() }
+                if model.job != .chat { manager.startJobs() }
             }
         } catch {
             message = cancelled ? "Download stopped. Set up again to continue where it left off." : error.localizedDescription
@@ -187,9 +188,9 @@ final class ModelSetup: ObservableObject {
     /// The model in use is stopped first, and another chat model on this Mac takes its place.
     @MainActor func remove(_ model: CatalogModel) {
         rescan()
-        guard busy == nil, JobRunner.shared.running == nil, let folder = removable(model) else { return }
+        guard busy == nil, let folder = removable(model) else { return }
         let wasMain = isMain(folder), wasRunning = manager.isServerAlive
-        if model.job == .images { manager.stopServer(name: "jobs", sync: true) }
+        if model.job != .chat { manager.stopServer(name: "jobs", sync: true) }
         if wasMain { stopMain() }
         do {
             try FileManager.default.trashItem(at: URL(fileURLWithPath: folder), resultingItemURL: nil)
@@ -209,7 +210,94 @@ final class ModelSetup: ObservableObject {
             message = "Couldn't move \(folder) to the Trash: \(error.localizedDescription)"
             if wasMain, wasRunning { manager.startMain() }
         }
-        if model.job == .images { manager.startJobs() }
+        if model.job != .chat { manager.startJobs() }
+    }
+
+    /// Runs one tiny job the way other apps do, so "works" means it works for them too.
+    @MainActor func test(_ model: CatalogModel) async {
+        rescan()
+        guard busy == nil, let folder = installed[model.repo] else { return }
+        busy = model.repo
+        message = "Testing \(model.name)… The first time can take a minute."
+        defer { busy = nil }
+        do {
+            if model.job == .chat {
+                guard manager.isServerAlive else { throw SetupError("it isn't running. Click Start All in the menu bar, then test again.") }
+                guard await answerSpeed(manager.expand(manager.mainModel)) != nil else { throw SetupError("it didn't answer. See the server log.") }
+            } else {
+                try await testJob(model.job, name: URL(fileURLWithPath: folder).lastPathComponent)
+            }
+            message = "\(model.name) works."
+        } catch {
+            message = "\(model.name) doesn't work right now: \(error.localizedDescription)"
+        }
+    }
+
+    @MainActor private func testJob(_ job: Job, name: String) async throws {
+        let log = "Details: \(manager.expand(manager.logsDir))/jobs.log"
+        if !manager.isAlive("jobs") { manager.startJobs() }
+        let deadline = Date().addingTimeInterval(20)
+        while await !manager.checkHealth(port: "8084") {
+            guard Date() < deadline, !manager.isQuitting else { throw SetupError("its helper didn't start. \(log)") }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        let words = "This is a test."
+        let path: String, body: Data
+        var type = "application/json"
+        switch job {
+        case .chat: return
+        case .images:
+            path = "images/generations"
+            body = try JSONSerialization.data(withJSONObject: ["model": name, "prompt": "a red circle", "size": "256x256", "steps": 1] as [String: Any])
+        case .speak:
+            path = "audio/speech"
+            body = try JSONSerialization.data(withJSONObject: ["model": name, "input": words, "voice": "ryan"])
+        case .transcribe:
+            path = "audio/transcriptions"
+            let boundary = UUID().uuidString
+            type = "multipart/form-data; boundary=\(boundary)"
+            body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n\(name)\r\n--\(boundary)\r\n".utf8)
+                + Data("Content-Disposition: form-data; name=\"file\"; filename=\"test.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8)
+                + (try await Self.spoken(words)) + Data("\r\n--\(boundary)--\r\n".utf8)
+        case .read:
+            path = "chat/completions"
+            let image = NSImage(size: NSSize(width: 480, height: 120), flipped: false) { frame in
+                NSColor.white.setFill()
+                frame.fill()
+                (words as NSString).draw(at: NSPoint(x: 24, y: 40), withAttributes: [.font: NSFont.systemFont(ofSize: 36), .foregroundColor: NSColor.black])
+                return true
+            }
+            guard let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
+            else { throw SetupError("the test page couldn't be drawn.") }
+            let page = ["type": "image_url", "image_url": ["url": "data:image/png;base64," + png.base64EncodedString()]] as [String: Any]
+            body = try JSONSerialization.data(withJSONObject: ["model": name, "messages": [["role": "user", "content": [page]]]] as [String: Any])
+        }
+        guard let url = URL(string: "http://127.0.0.1:8084/v1/\(path)") else { return }
+        var request = URLRequest(url: url, timeoutInterval: 300)
+        request.httpMethod = "POST"
+        request.setValue(type, forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else { throw SetupError("it didn't answer. \(log)") }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            let error = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? [String: Any]
+            throw SetupError("\(error?["message"] as? String ?? "it reported a problem.") \(log)")
+        }
+        // Speech is sound and a picture is long; the other two must have found the word.
+        let found = job == .speak || job == .images ? data.count > 5_000 : String(bytes: data, encoding: .utf8)?.localizedCaseInsensitiveContains("test") == true
+        guard found else { throw SetupError("it answered, but with the wrong result. Try again. \(log)") }
+    }
+
+    /// The system voice, as the kind of sound file the transcriber takes.
+    private static func spoken(_ words: String) async throws -> Data {
+        let wav = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        defer { try? FileManager.default.removeItem(at: wav) }
+        let say = Process()
+        say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        say.arguments = ["-o", wav.path, "--data-format=LEI16@16000", words]
+        try say.run()
+        await Task.detached { say.waitUntilExit() }.value
+        guard say.terminationStatus == 0 else { throw SetupError("the test recording couldn't be made.") }
+        return try Data(contentsOf: wav)
     }
 
     func clearMessage() {
@@ -391,7 +479,6 @@ struct ModelPickerPane: View {
     @AppStorage("lai_ui_theme") private var theme = Theme.glass
     @State private var showTooBig = false
     @State private var removing: CatalogModel?
-    @ObservedObject private var runner = JobRunner.shared
     @AppStorage("lai_ui_job") private var job = Job.chat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let hardware = Hardware.current
@@ -401,7 +488,6 @@ struct ModelPickerPane: View {
         let best = hardware.recommended(for: job)
         let others = models.filter { hardware.fit($0) != .tooBig && $0.id != best?.id }
         let tooBig = models.filter { hardware.fit($0) == .tooBig }
-        let ready = job == .chat ? nil : models.lazy.compactMap { setup.installed[$0.repo] }.first
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -424,8 +510,6 @@ struct ModelPickerPane: View {
                         .textSelection(.enabled)
                         .padding(.horizontal, 6)
                 }
-
-                if let ready { JobPanel(job: job, model: ready).id(job) }
 
                 if !others.isEmpty {
                     VStack(spacing: 0) {
@@ -464,7 +548,6 @@ struct ModelPickerPane: View {
         .onAppear {
             #if DEBUG
             _ = CatalogModel.selfCheck
-            _ = JobRunner.selfCheck
             _ = Engine.selfCheck
             #endif
             setup.rescan()
@@ -567,13 +650,16 @@ struct ModelPickerPane: View {
                     .labelStyle(.iconOnly)
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .disabled(setup.busy != nil || runner.running != nil)
+                    .disabled(setup.busy != nil)
                     .help("Move this model to the Trash")
             }
-            if folder != nil, model.job != .chat {
-                Label("Ready", systemImage: "checkmark").foregroundStyle(.secondary)
-            } else if let folder, setup.isMain(folder) {
-                Label("In use", systemImage: "checkmark").foregroundStyle(.secondary)
+            if let folder, model.job != .chat || setup.isMain(folder) {
+                Label(model.job == .chat ? "In use" : "Ready", systemImage: "checkmark").foregroundStyle(.secondary)
+                Button("Test") { Task { await setup.test(model) } }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .disabled(setup.busy != nil)
+                    .help("Check that \(model.name) works")
             } else {
                 let button = Button(folder == nil ? "Set Up" : "Use") { Task { await setup.setUp(model) } }
                     .buttonBorderShape(.capsule)

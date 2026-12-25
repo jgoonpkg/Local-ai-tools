@@ -10,10 +10,16 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/LocalAI"
 # Layered Icon Composer icon: Assets.car plus a fallback AppIcon.icns. Needs full Xcode 26+.
-xcrun actool AppIcon.icon --compile "$APP/Contents/Resources" --app-icon AppIcon \
+# Full paths, because its background helper can still be in the folder of an earlier build.
+ICON_LOG="$PWD/.build/AppIcon.log"
+if ! xcrun actool "$PWD/AppIcon.icon" --compile "$PWD/$APP/Contents/Resources" --app-icon AppIcon \
     --platform macosx --minimum-deployment-target 26.0 \
-    --output-partial-info-plist .build/AppIcon-partial.plist --errors --warnings --notices >/dev/null
-test -f "$APP/Contents/Resources/Assets.car"
+    --output-partial-info-plist "$PWD/.build/AppIcon-partial.plist" --errors --warnings --notices >"$ICON_LOG" 2>&1 \
+    || [ ! -f "$APP/Contents/Resources/Assets.car" ]; then
+    cat "$ICON_LOG" >&2
+    echo "The app icon couldn't be built, so there is no usable app. Check that Xcode 26 or later is installed and selected, then run this again." >&2
+    exit 1
+fi
 
 cat << 'PLIST' > "$APP/Contents/Info.plist"
 <?xml version="1.0" encoding="UTF-8"?>
