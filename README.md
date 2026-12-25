@@ -10,7 +10,7 @@ A lightweight, zero-Docker local AI toolkit and MCP server (`local-ai-tools`) fo
 - **Standalone CLI Tools (`app/`):** Plain Python scripts (`memory_cli.py`, `web_tool.py`, `doc_tool.py`, `ingest_commits.py`) you can run directly or wrap in any agent harness.
 - **Stack Manager (`app/stack.py`):** `start`, `stop`, `restart`, `status`, `doctor` and client-config (`opencode`) actions for the main (8080), router (8081) and embedder (8082) servers, using MLX on Apple Silicon, `llama.cpp` elsewhere, or an external server. Settings live in `~/.config/local-ai/stack.json`.
 - **Helper Scripts (`bin/`):** `start-ai`, `stop-ai` and `check-ai` wrap the stack manager, and `local-ai-tui` opens a terminal UI. `ai-context` (macOS) and `clean-chats` are optional helpers for one specific coding client.
-- **Picture jobs (`app/jobs_server.py`):** Lets other apps on this Mac use the picture model set up in the menu bar app, at `http://127.0.0.1:8084/v1/images/generations`. The model is loaded only while there is work.
+- **Picture jobs (`app/jobs_server.py`):** Lets other apps on this Mac use the picture, transcribe, speak and read models set up in the menu bar app, at `http://127.0.0.1:8084`: `/v1/images/generations`, `/v1/audio/transcriptions`, `/v1/audio/speech` and `/v1/chat/completions` (read only). A model is loaded only while there is work, and only one is in memory at a time.
 - **Menu Bar App (`macos/`):** A macOS front end for the stack; build it with `bash macos/build_app.sh`. Its Models page shows which models fit your Mac, downloads them, and can make pictures, transcribe recordings, read text aloud and get text out of scans.
 
 ## Download the Menu Bar App

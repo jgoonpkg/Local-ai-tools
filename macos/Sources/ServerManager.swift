@@ -490,14 +490,17 @@ public final class ServerManager: ObservableObject {
         embedderStatus = .offline
     }
 
-    /// Lets other apps use the picture model on port 8084. It holds no model until one of them asks for a picture.
+    /// Lets other apps use the set-up picture, voice, transcription and reading models on port 8084. It holds no model until one of them is asked for.
     func startJobs() {
         ModelSetup.shared.rescan()
         let py = expand(pythonPath), script = Engine.script("jobs_server.py")
         stopServer(name: "jobs", sync: true)
-        guard let model = ModelSetup.shared.folder(for: .images), FileManager.default.isExecutableFile(atPath: py),
+        let models = Job.allCases.filter { $0 != .chat }.compactMap { job in
+            ModelSetup.shared.folder(for: job).map { "\(job.rawValue)=\($0)" }
+        }
+        guard !models.isEmpty, FileManager.default.isExecutableFile(atPath: py),
               FileManager.default.fileExists(atPath: script) else { return }
-        _ = spawnServer(name: "jobs", python: py, args: [script, "8084", "images=" + model],
+        _ = spawnServer(name: "jobs", python: py, args: [script, "8084"] + models,
                         // A cache file written next to the script would break the app's signature.
                         env: ProcessInfo.processInfo.environment.merging(["PYTHONDONTWRITEBYTECODE": "1"]) { $1 })
     }

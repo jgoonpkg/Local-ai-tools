@@ -1,9 +1,9 @@
-"""Let other apps on this Mac use the picture model that Local AI set up.
+"""Let other apps on this Mac use the models that Local AI set up: pictures, transcription, speech and reading.
 
-This holds no model itself. A job starts app/mlx_server.py, which is stopped after a minute without work or when
-the app that asked goes away, so the memory is free between jobs.
+This holds no model itself. A job starts app/mlx_server.py for its model. That process is stopped after a minute without
+work, when the app that asked goes away, or when the next job needs a different model, so the memory is free between jobs.
 
-Usage: jobs_server.py PORT images=/path/to/model
+Usage: jobs_server.py PORT [images=PATH] [transcribe=PATH] [speak=PATH] [read=PATH]
 """
 import asyncio
 import contextlib
@@ -12,18 +12,33 @@ import socket
 import sys
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import httpx
 import uvicorn
 from mlx_server import RejectBrowserOrigins
 from starlette.applications import Starlette
+from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+KINDS = {"images": "Images", "transcribe": "Transcribe", "speak": "Speak", "read": "Read"}
+USAGE = "Usage: jobs_server.py PORT [images=PATH] [transcribe=PATH] [speak=PATH] [read=PATH]"
 # Only these fields are passed on: the model server also accepts file paths to write to.
 IMAGE_FIELDS = ("prompt", "size", "steps", "seed")
+SPEECH_VOICES = ("ryan", "aiden", "serena", "vivian")
+SPEECH_INPUT_LIMIT = 1000
+# The model's own settings from Jobs.swift speak(): with the server's defaults it drifts into long silences.
+SPEECH_SETTINGS = {"response_format": "wav", "max_tokens": 600, "temperature": 0.9, "top_p": 1.0, "top_k": 50,
+                   "repetition_penalty": 1.05}
+# 600 tokens is 48 seconds, far more than a part needs, so a reply this long means the model got stuck.
+SPEECH_STUCK_BYTES = 47 * 48_000
+READ_PROMPT = "Text Recognition:"
+READ_IMAGE_PREFIXES = ("data:image/png;base64,", "data:image/jpeg;base64,")
+MAX_BODY = 200 * 1024 * 1024
 IDLE_SECONDS = 60
 START_SECONDS = 90
 
@@ -39,18 +54,24 @@ class Engine:
         self.command = command
         self.idle = idle
         self.process: asyncio.subprocess.Process | None = None
+        self.kind = ""  # the kind of model the running process was started for
         self.base = ""
         self.lock = asyncio.Lock()  # one job at a time, to protect memory
         self.timer: asyncio.Task[None] | None = None
 
-    async def post(self, path: str, body: dict[str, object]) -> httpx.Response:
+    async def run(self, kind: str, route: str, retry_over: int | None = None, **request: Any) -> httpx.Response:
         async with self.lock:
             if self.timer:
                 self.timer.cancel()
             try:
                 async with httpx.AsyncClient(timeout=None, trust_env=False) as client:
+                    if kind != self.kind:
+                        await self.stop()  # two models are never in memory together
+                        self.kind = kind
                     await self._start(client)
-                    reply = await client.post(self.base + path, json=body)
+                    reply = await client.post(self.base + route, **request)
+                    if retry_over and reply.status_code == 200 and len(reply.content) > retry_over:
+                        reply = await client.post(self.base + route, **request)
             except httpx.HTTPError as error:
                 await self.stop()
                 raise EngineError("The model stopped before it finished. It may have run out of memory. "
@@ -91,31 +112,64 @@ class Engine:
             await process.wait()
 
 
-def build(models: dict[str, Path], command: Sequence[str], idle: float = IDLE_SECONDS) -> Starlette:
+class BodyLimit:
+    """Reads the whole body up to a limit, so a request without a truthful Content-Length can't fill memory."""
+
+    def __init__(self, app: Any, limit: int) -> None:
+        self.app = app
+        self.limit = limit
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http" or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+        chunks: list[bytes] = []
+        size = 0
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            size += len(chunk)
+            if size > self.limit:
+                await JSONResponse({"error": {"message": "That input is too big. Send less than 200 MB, "
+                                                         "or split it into smaller parts."}}, 413)(scope, receive, send)
+                return
+            chunks.append(chunk)
+            if not message.get("more_body"):
+                break
+        replay = [{"type": "http.request", "body": b"".join(chunks), "more_body": False}]
+
+        async def receive_again() -> Any:
+            return replay.pop() if replay else await receive()  # after the body, disconnects still arrive
+
+        await self.app(scope, receive_again, send)
+
+
+def parse_args(argv: Sequence[str]) -> tuple[int, dict[str, Path]]:
+    port = int(argv[0])
+    models = {kind: Path(path) for kind, path in (item.split("=", 1) for item in argv[1:])}
+    if not set(models) <= KINDS.keys():
+        raise ValueError(USAGE)
+    return port, models
+
+
+def build(models: dict[str, Path], command: Sequence[str], idle: float = IDLE_SECONDS,
+          max_body: int = MAX_BODY) -> Starlette:
     engine = Engine(command, idle)
 
     def problem(status: int, text: str) -> Response:
         return JSONResponse({"error": {"message": text}}, status)
 
-    async def health(_: Request) -> Response:
-        return JSONResponse({"status": "healthy"})
+    def setup_check(kind: str, requested: object) -> Path | Response:
+        path = models.get(kind)
+        if path is None or requested != path.name:
+            return problem(404, f"No {kind} model called \"{requested}\" is set up. Open Local AI, "
+                                f"choose Models, then {KINDS[kind]}, and use the folder name it shows.")
+        return path
 
-    async def list_models(_: Request) -> Response:
-        return JSONResponse({"object": "list", "data": [
-            {"id": path.name, "object": "model", "kind": kind} for kind, path in models.items()]})
-
-    async def images(request: Request) -> Response:
-        try:
-            body = await request.json()
-        except ValueError:
-            body = None
-        if not isinstance(body, dict) or not isinstance(body.get("prompt"), str) or not body["prompt"].strip():
-            return problem(400, "Describe the picture in a \"prompt\".")
-        path = models.get("images")
-        if path is None or body.get("model") != path.name:
-            return problem(404, "That picture model isn't set up. Open Local AI, choose Models, then Images.")
-        job = asyncio.create_task(engine.post("/v1/images/generations", {
-            **{key: body[key] for key in IMAGE_FIELDS if key in body}, "model": str(path), "response_format": "b64_json"}))
+    async def finish(request: Request, work: Any, media_type: str) -> Response:
+        job = asyncio.create_task(work)
         while not job.done():
             await asyncio.wait({job}, timeout=0.5)
             if not job.done() and await request.is_disconnected():
@@ -126,24 +180,111 @@ def build(models: dict[str, Path], command: Sequence[str], idle: float = IDLE_SE
             reply = job.result()
         except EngineError as error:
             return problem(500, str(error))
-        return Response(reply.content, reply.status_code, media_type="application/json")
+        if reply.status_code != 200:
+            try:
+                detail = reply.json().get("detail")
+            except (ValueError, AttributeError):
+                detail = None
+            text = detail.rstrip(". ") if isinstance(detail, str) else "the model server did not accept the request"
+            return problem(reply.status_code, f"The model reported a problem: {text}. Check the input, then try again.")
+        return Response(reply.content, 200, media_type=media_type)
+
+    async def json_body(request: Request) -> object:
+        try:
+            return await request.json()
+        except ValueError:
+            return None
+
+    async def health(_: Request) -> Response:
+        return JSONResponse({"status": "healthy"})
+
+    async def list_models(_: Request) -> Response:
+        return JSONResponse({"object": "list", "data": [
+            {"id": path.name, "object": "model", "kind": kind} for kind, path in models.items()]})
+
+    async def images(request: Request) -> Response:
+        body = await json_body(request)
+        if not isinstance(body, dict) or not isinstance(body.get("prompt"), str) or not body["prompt"].strip():
+            return problem(400, "Describe the picture in a \"prompt\".")
+        path = setup_check("images", body.get("model"))
+        if isinstance(path, Response):
+            return path
+        fields = {**{key: body[key] for key in IMAGE_FIELDS if key in body}, "model": str(path), "response_format": "b64_json"}
+        return await finish(request, engine.run("images", "/v1/images/generations", json=fields), "application/json")
+
+    async def transcribe(request: Request) -> Response:
+        try:
+            form = await request.form()
+        except MultiPartException:
+            return problem(400, "Send the audio as multipart form data, with the model in \"model\" and a WAV file in \"file\".")
+        upload = form.get("file")
+        if not isinstance(upload, UploadFile):
+            return problem(400, "Send a WAV file (16 kHz, mono) in a \"file\" field.")
+        path = setup_check("transcribe", form.get("model"))
+        if isinstance(path, Response):
+            return path
+        audio = await upload.read()
+        await form.close()
+        return await finish(request, engine.run("transcribe", "/v1/audio/transcriptions", data={"model": str(path)},
+                                                files={"file": ("audio.wav", audio, "audio/wav")}), "application/json")
+
+    async def speech(request: Request) -> Response:
+        body = await json_body(request)
+        if not isinstance(body, dict):
+            return problem(400, "Send JSON with \"model\", \"input\" and \"voice\".")
+        text, voice = body.get("input"), body.get("voice")
+        if not isinstance(text, str) or not text.strip() or len(text) > SPEECH_INPUT_LIMIT:
+            return problem(400, f"Send 1 to {SPEECH_INPUT_LIMIT} characters in \"input\". Split longer text into parts.")
+        if not isinstance(voice, str) or voice.lower() not in SPEECH_VOICES:
+            return problem(400, "Choose a voice: " + ", ".join(SPEECH_VOICES) + ".")
+        path = setup_check("speak", body.get("model"))
+        if isinstance(path, Response):
+            return path
+        request_body = {"model": str(path), "input": text, "voice": voice.lower(), **SPEECH_SETTINGS}
+        return await finish(request, engine.run("speak", "/v1/audio/speech", retry_over=SPEECH_STUCK_BYTES,
+                                                json=request_body), "audio/wav")
+
+    async def read(request: Request) -> Response:
+        body = await json_body(request)
+        messages = body.get("messages") if isinstance(body, dict) else None
+        if not isinstance(messages, list):
+            return problem(400, "Send JSON with \"model\" and \"messages\" holding one page image.")
+        parts = [part for message in messages if isinstance(message, dict) and isinstance(message.get("content"), list)
+                 for part in message["content"] if isinstance(part, dict) and part.get("type") == "image_url"]
+        url = None
+        if len(parts) == 1:
+            image = parts[0].get("image_url")
+            url = image.get("url") if isinstance(image, dict) else image
+        if not isinstance(url, str) or not url.startswith(READ_IMAGE_PREFIXES):
+            return problem(400, "Send exactly one page image, as a data:image/png;base64, or data:image/jpeg;base64, URL.")
+        path = setup_check("read", body.get("model") if isinstance(body, dict) else None)
+        if isinstance(path, Response):
+            return path
+        # Built here, not forwarded: the model server would open http, https and file URLs it is given.
+        request_body = {"model": str(path), "stream": False, "max_tokens": 6000, "temperature": 0, "messages": [
+            {"role": "user", "content": [{"type": "image_url", "image_url": {"url": url}},
+                                         {"type": "text", "text": READ_PROMPT}]}]}
+        return await finish(request, engine.run("read", "/v1/chat/completions", json=request_body), "application/json")
 
     @contextlib.asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncIterator[None]:
         yield
         await engine.stop()
 
-    return Starlette(lifespan=lifespan, middleware=[Middleware(RejectBrowserOrigins)], routes=[
+    return Starlette(lifespan=lifespan, middleware=[Middleware(RejectBrowserOrigins),
+                                                    Middleware(BodyLimit, limit=max_body)], routes=[
         Route("/health", health), Route("/v1/models", list_models),
-        Route("/v1/images/generations", images, methods=["POST"])])
+        Route("/v1/images/generations", images, methods=["POST"]),
+        Route("/v1/audio/transcriptions", transcribe, methods=["POST"]),
+        Route("/v1/audio/speech", speech, methods=["POST"]),
+        Route("/v1/chat/completions", read, methods=["POST"])])
 
 
 def main() -> None:
     try:
-        port = int(sys.argv[1])
-        models = {kind: Path(path) for kind, path in (item.split("=", 1) for item in sys.argv[2:])}
+        port, models = parse_args(sys.argv[1:])
     except (IndexError, ValueError):
-        sys.exit("Usage: jobs_server.py PORT images=/path/to/model")
+        sys.exit(USAGE)
     command = [sys.executable, str(Path(__file__).with_name("mlx_server.py"))]
     # Without a limit, stopping waits for a running picture, and being killed for that would leave the model behind.
     uvicorn.run(build(models, command), host="127.0.0.1", port=port, timeout_graceful_shutdown=1)

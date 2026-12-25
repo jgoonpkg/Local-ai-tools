@@ -162,7 +162,7 @@ final class ModelSetup: ObservableObject {
                 try await use(folder, model)
             } else {
                 message = "\(model.name) is ready."
-                if model.job == .images { manager.startJobs() }
+                if model.job != .chat { manager.startJobs() }
             }
         } catch {
             message = cancelled ? "Download stopped. Set up again to continue where it left off." : error.localizedDescription
@@ -189,7 +189,7 @@ final class ModelSetup: ObservableObject {
         rescan()
         guard busy == nil, JobRunner.shared.running == nil, let folder = removable(model) else { return }
         let wasMain = isMain(folder), wasRunning = manager.isServerAlive
-        if model.job == .images { manager.stopServer(name: "jobs", sync: true) }
+        if model.job != .chat { manager.stopServer(name: "jobs", sync: true) }
         if wasMain { stopMain() }
         do {
             try FileManager.default.trashItem(at: URL(fileURLWithPath: folder), resultingItemURL: nil)
@@ -209,7 +209,7 @@ final class ModelSetup: ObservableObject {
             message = "Couldn't move \(folder) to the Trash: \(error.localizedDescription)"
             if wasMain, wasRunning { manager.startMain() }
         }
-        if model.job == .images { manager.startJobs() }
+        if model.job != .chat { manager.startJobs() }
     }
 
     func clearMessage() {
