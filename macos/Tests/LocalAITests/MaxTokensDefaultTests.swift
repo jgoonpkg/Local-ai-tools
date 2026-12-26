@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import LocalAI
 
 final class MaxTokensDefaultTests: XCTestCase {

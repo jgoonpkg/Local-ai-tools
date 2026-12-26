@@ -1,8 +1,14 @@
 import SwiftUI
 
 enum Pane: String, CaseIterable, Identifiable {
-    case general = "General", models = "Models", runtime = "Runtime", main = "Main Model"
-    case router = "Router", embedder = "Embedder", extra = "Other Models", logs = "Logs"
+    case general = "General"
+    case models = "Models"
+    case runtime = "Runtime"
+    case main = "Main Model"
+    case router = "Router"
+    case embedder = "Embedder"
+    case extra = "Other Models"
+    case logs = "Logs"
 
     static let simple: [Pane] = [.models, .general, .logs]
     static let advanced: [Pane] = [.main, .embedder, .router, .extra, .runtime]
@@ -286,7 +292,9 @@ struct SettingsView: View {
 // MARK: - Logs
 
 enum LogSeverity: String, CaseIterable {
-    case error = "Error", warn = "Warn", info = "Info"
+    case error = "Error"
+    case warn = "Warn"
+    case info = "Info"
 
     var color: Color {
         switch self {

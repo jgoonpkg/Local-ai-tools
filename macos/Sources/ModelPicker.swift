@@ -171,7 +171,12 @@ final class ModelSetup: ObservableObject {
         guard busy == nil, !manager.isQuitting else { return }
         busy = model.repo
         cancelled = false
-        defer { busy = nil; progress = nil; download = nil; rescan() }
+        defer {
+            busy = nil
+            progress = nil
+            download = nil
+            rescan()
+        }
         do {
             rescan()
             try await installEngine(for: model)
@@ -206,7 +211,8 @@ final class ModelSetup: ObservableObject {
     @MainActor func remove(_ model: CatalogModel) {
         rescan()
         guard busy == nil, let folder = removable(model) else { return }
-        let wasMain = isMain(folder), wasRunning = manager.isServerAlive
+        let wasMain = isMain(folder)
+        let wasRunning = manager.isServerAlive
         if model.job != .chat { manager.stopServer(name: "jobs", sync: true) }
         if wasMain { stopMain() }
         do {
@@ -261,7 +267,8 @@ final class ModelSetup: ObservableObject {
             try await Task.sleep(for: .milliseconds(300))
         }
         let words = "This is a test."
-        let path: String, body: Data
+        let path: String
+        let body: Data
         var type = "application/json"
         switch job {
         case .chat: return
@@ -510,8 +517,8 @@ struct SetupError: LocalizedError {
     init(_ text: String) { errorDescription = text }
 }
 
-private extension Int64 {
-    var sizeText: String { formatted(.byteCount(style: .file)) }
+extension Int64 {
+    fileprivate var sizeText: String { formatted(.byteCount(style: .file)) }
 }
 
 struct ModelPickerPane: View {

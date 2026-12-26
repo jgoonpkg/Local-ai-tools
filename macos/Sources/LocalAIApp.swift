@@ -146,7 +146,9 @@ struct PresetPicker: View {
 
     private func matches(_ id: String) -> Bool {
         let m = manager
-        let main = m.mainStatus != .offline, router = m.routerStatus != .offline, embedder = m.embedderStatus != .offline
+        let main = m.mainStatus != .offline
+        let router = m.routerStatus != .offline
+        let embedder = m.embedderStatus != .offline
         switch id {
         case "full":
             return m.routerEnabled && m.embedEnabled && m.mainKVSize == "24576" && main && router && embedder

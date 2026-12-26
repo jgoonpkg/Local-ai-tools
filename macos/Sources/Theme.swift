@@ -57,13 +57,17 @@ struct Palette: Equatable {
     /// One diagonal sweep.
     func mesh(_ scheme: ColorScheme) -> [Color] {
         if scheme == .light {
-            let pale = main.mix(with: .white, by: 0.88), soft = main.mix(with: .white, by: 0.76)
-            let mid = main.mix(with: .white, by: 0.62), last = end.mix(with: .white, by: 0.58)
+            let pale = main.mix(with: .white, by: 0.88)
+            let soft = main.mix(with: .white, by: 0.76)
+            let mid = main.mix(with: .white, by: 0.62)
+            let last = end.mix(with: .white, by: 0.58)
             return [.white, pale, soft, pale, soft, mid, soft, mid, last]
         }
         // Darker than the swatch, so small grey text stays readable.
-        let dark = deep.mix(with: .black, by: 0.35), soft = deep.mix(with: main, by: 0.3)
-        let mid = main.mix(with: .black, by: 0.4), last = end.mix(with: .black, by: 0.4)
+        let dark = deep.mix(with: .black, by: 0.35)
+        let soft = deep.mix(with: main, by: 0.3)
+        let mid = main.mix(with: .black, by: 0.4)
+        let last = end.mix(with: .black, by: 0.4)
         return [dark, deep, soft, deep, soft, mid, soft, mid, last]
     }
 }

@@ -1,11 +1,17 @@
 disabled_rules:
+  # swift-format decides layout; these disagree with it.
+  - closure_parameter_position
   - line_length
-  - identifier_name
+  - opening_brace
+  - statement_position
+  - trailing_comma
+  # Size and naming opinions, not bugs.
+  - cyclomatic_complexity
   - file_length
-  - type_body_length
   - function_body_length
   - function_parameter_count
-  - cyclomatic_complexity
-  - statement_position
+  - identifier_name
+  - large_tuple
+  - type_body_length
   # Lossy String(decoding:) is wanted for log tails.
   - optional_data_string_conversion
