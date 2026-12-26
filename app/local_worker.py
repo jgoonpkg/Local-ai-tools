@@ -6,6 +6,7 @@ It gets only MCP tools: no shell, file editing or other built-in tools, and it i
 read-only unless --allow-writes is passed. Start the
 models first with ~/local-ai/bin/start-ai. google-antigravity is imported lazily.
 """
+
 import argparse
 import asyncio
 import json
@@ -42,8 +43,7 @@ INSTRUCTIONS = (
 
 def select_tools(allow_writes: bool = False) -> dict[str, list[str]]:
     """Per-server allowlist."""
-    return {name: [t for t in tools if allow_writes or t not in WRITE_TOOLS]
-            for name, tools in SAFE_TOOLS.items()}
+    return {name: [t for t in tools if allow_writes or t not in WRITE_TOOLS] for name, tools in SAFE_TOOLS.items()}
 
 
 def resolve_model(cli_model: str | None = None, stack_path: str = STACK_PATH) -> str:
@@ -67,8 +67,9 @@ def build_config(model: str, allowed: dict[str, list[str]]):
     servers, policies = [], [policy.deny_all()]
     for name, tools in allowed.items():
         command, args = SERVERS[name]
-        server = types.McpStdioServer(name=name, command=command, args=args,
-                                      enabled_tools=tools, force_all_tools_eager=True)
+        server = types.McpStdioServer(
+            name=name, command=command, args=args, enabled_tools=tools, force_all_tools_eager=True
+        )
         servers.append(server)
         policies += policy.allow(server, tools)
         for tool in WRITE_TOOLS & set(tools):
@@ -80,7 +81,8 @@ def build_config(model: str, allowed: dict[str, list[str]]):
         system_instructions=INSTRUCTIONS,
         mcp_servers=servers,
         capabilities=types.CapabilitiesConfig(
-            enabled_tools=[], enable_subagents=False,
+            enabled_tools=[],
+            enable_subagents=False,
             agent_behavior=types.AgentBehavior.MINIMAL,
         ),
         policies=policies,
@@ -100,8 +102,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("task")
     parser.add_argument("--model", help="override the model (or set LOCAL_WORKER_MODEL)")
     parser.add_argument("--timeout", type=float, default=180.0, help="seconds (default 180)")
-    parser.add_argument("--allow-writes", action="store_true",
-                        help="also allow saving memories and ingesting documents (never overwriting)")
+    parser.add_argument(
+        "--allow-writes",
+        action="store_true",
+        help="also allow saving memories and ingesting documents (never overwriting)",
+    )
     args = parser.parse_args(argv)
 
     allowed = select_tools(args.allow_writes)
@@ -109,15 +114,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         print(asyncio.run(asyncio.wait_for(run(args.task, resolve_model(args.model), allowed), args.timeout)))
     except ImportError:
-        print("google-antigravity is not installed in this Python; run with "
-              "~/agy-local-test/.venv/bin/python", file=sys.stderr)
+        print(
+            "google-antigravity is not installed in this Python; run with ~/agy-local-test/.venv/bin/python",
+            file=sys.stderr,
+        )
         return 2
     except TimeoutError:
         print(f"worker timed out after {args.timeout:.0f}s", file=sys.stderr)
         return 124
     except Exception as exc:
-        print(f"worker failed: {type(exc).__name__}: {str(exc)[:300]} (are the models up? "
-              "run ~/local-ai/bin/start-ai)", file=sys.stderr)
+        print(
+            f"worker failed: {type(exc).__name__}: {str(exc)[:300]} (are the models up? run ~/local-ai/bin/start-ai)",
+            file=sys.stderr,
+        )
         return 1
     return 0
 

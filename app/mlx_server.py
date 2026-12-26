@@ -3,6 +3,7 @@
 The library allows every origin, so any website could call the models on this Mac and read the replies,
 including by naming a local image file. Command-line tools and apps send no Origin header; browsers do.
 """
+
 from starlette.middleware.cors import CORSMiddleware
 
 
@@ -17,8 +18,7 @@ class RejectBrowserOrigins:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})
                 return
-            await send({"type": "http.response.start", "status": 403,
-                        "headers": [(b"content-type", b"text/plain")]})
+            await send({"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"text/plain")]})
             await send({"type": "http.response.body", "body": b"browser requests are not allowed"})
             return
         await self.app(scope, receive, send)

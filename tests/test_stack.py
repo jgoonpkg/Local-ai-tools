@@ -103,10 +103,13 @@ class TestStackCLI(unittest.TestCase):
     def test_health_200_and_503(self):
         class Handler(http.server.BaseHTTPRequestHandler):
             code = 503
+
             def do_GET(self):
                 self.send_response(Handler.code)
                 self.end_headers()
-            def log_message(self, format, *args): pass
+
+            def log_message(self, format, *args):
+                pass
 
         srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
         port = srv.server_address[1]
@@ -123,7 +126,7 @@ class TestStackCLI(unittest.TestCase):
     def test_unreadable_opencode_config_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "opencode.json"
-            for text in ('{"mcp": {},}', '// note\n{}', '[]'):
+            for text in ('{"mcp": {},}', "// note\n{}", "[]"):
                 path.write_text(text)
                 with self.assertRaises(ValueError):
                     stack.write_opencode_config(stack.default_config(), path)

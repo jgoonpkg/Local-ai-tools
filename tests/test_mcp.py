@@ -75,8 +75,10 @@ class MemoryTests(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         conn = memory_cli.connect()
-        conn.execute("CREATE TABLE documents (id INTEGER PRIMARY KEY AUTOINCREMENT, "
-                     "source TEXT NOT NULL, category TEXT NOT NULL, content TEXT NOT NULL)")
+        conn.execute(
+            "CREATE TABLE documents (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "source TEXT NOT NULL, category TEXT NOT NULL, content TEXT NOT NULL)"
+        )
         conn.execute(f"CREATE VIRTUAL TABLE vec_items USING vec0(embedding float[{DIM}])")
         conn.commit()
         conn.close()
@@ -129,11 +131,11 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual([h["content"] for h in hits], ["free hosted runners stall"])
 
     def cli(self, *args, url=None):
-        env = {**os.environ, "LOCAL_AI_DB": self.db,
-               "EMBED_URL": url or f"http://127.0.0.1:{self.port}/v1/embeddings"}
+        env = {**os.environ, "LOCAL_AI_DB": self.db, "EMBED_URL": url or f"http://127.0.0.1:{self.port}/v1/embeddings"}
         assert memory_cli.__file__
-        return subprocess.run([sys.executable, memory_cli.__file__, *args], env=env,
-                              capture_output=True, text=True, timeout=30)
+        return subprocess.run(
+            [sys.executable, memory_cli.__file__, *args], env=env, capture_output=True, text=True, timeout=30
+        )
 
     def test_cli_search_matches_search_memory(self):
         for i in range(10):
@@ -144,8 +146,10 @@ class MemoryTests(unittest.TestCase):
         for extra, kw in (([], {}), (["all"], {"category": "all"}), (["commit"], {"category": "commit"})):
             out = self.cli("search", query, "3", *extra)
             self.assertEqual(out.returncode, 0, out.stderr)
-            self.assertEqual([r["id"] for r in json.loads(out.stdout)],
-                             [r["id"] for r in json.loads(server.search_memory(query, k=3, **kw))])
+            self.assertEqual(
+                [r["id"] for r in json.loads(out.stdout)],
+                [r["id"] for r in json.loads(server.search_memory(query, k=3, **kw))],
+            )
 
     def test_cli_embedder_offline(self):
         url = f"http://127.0.0.1:{closed_port()}/v1/embeddings"
@@ -165,9 +169,13 @@ class MemoryTests(unittest.TestCase):
         self.assertIsNone(nxt["next_before_id"])
 
     def test_bad_input(self):
-        for call in (lambda: server.save_memory("  "), lambda: server.search_memory(""),
-                     lambda: server.search_memory("x", k=0), lambda: server.save_memory("x", id=99),
-                     lambda: server.delete_memory(99)):
+        for call in (
+            lambda: server.save_memory("  "),
+            lambda: server.search_memory(""),
+            lambda: server.search_memory("x", k=0),
+            lambda: server.save_memory("x", id=99),
+            lambda: server.delete_memory(99),
+        ):
             with self.assertRaises(ToolError):
                 call()
 
@@ -242,6 +250,7 @@ class PageTests(unittest.TestCase):
 
     def test_pdf_pages_and_offset(self):
         from pypdf import PdfWriter
+
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "blank.pdf"
             writer = PdfWriter()

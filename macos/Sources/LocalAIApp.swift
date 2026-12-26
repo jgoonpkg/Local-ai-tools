@@ -146,7 +146,9 @@ struct PresetPicker: View {
 
     private func matches(_ id: String) -> Bool {
         let m = manager
-        let main = m.mainStatus != .offline, router = m.routerStatus != .offline, embedder = m.embedderStatus != .offline
+        let main = m.mainStatus != .offline
+        let router = m.routerStatus != .offline
+        let embedder = m.embedderStatus != .offline
         switch id {
         case "full":
             return m.routerEnabled && m.embedEnabled && m.mainKVSize == "24576" && main && router && embedder
@@ -339,18 +341,21 @@ struct MenuBarContentView: View {
             .animation(reduceMotion ? nil : .snappy, value: manager.headline)
 
             VStack(spacing: 0) {
-                serviceRow("Main Model", port: manager.mainPort, path: "/v1/chat/completions",
-                           status: manager.mainStatus,
-                           onStart: { manager.startMain() }, onStop: { manager.stopMain() })
+                serviceRow(
+                    "Main Model", port: manager.mainPort, path: "/v1/chat/completions",
+                    status: manager.mainStatus,
+                    onStart: { manager.startMain() }, onStop: { manager.stopMain() })
                 if manager.routerEnabled {
-                    serviceRow("Router", port: manager.routerPort, path: "/v1/chat/completions",
-                               status: manager.routerStatus,
-                               onStart: { manager.startRouter() }, onStop: { manager.stopRouter() })
+                    serviceRow(
+                        "Router", port: manager.routerPort, path: "/v1/chat/completions",
+                        status: manager.routerStatus,
+                        onStart: { manager.startRouter() }, onStop: { manager.stopRouter() })
                 }
                 if manager.embedEnabled {
-                    serviceRow("Embedder", port: manager.embedPort, path: "/v1/embeddings",
-                               status: manager.embedderStatus,
-                               onStart: { manager.startEmbedder() }, onStop: { manager.stopEmbedder() })
+                    serviceRow(
+                        "Embedder", port: manager.embedPort, path: "/v1/embeddings",
+                        status: manager.embedderStatus,
+                        onStart: { manager.startEmbedder() }, onStop: { manager.stopEmbedder() })
                 }
             }
             .padding(.vertical, 6)
@@ -379,8 +384,9 @@ struct MenuBarContentView: View {
         .frame(width: 300)
         .onAppear { setup.rescan() }
         // Lets the popover grow and shrink smoothly when rows or the message appear.
-        .animation(reduceMotion ? nil : .snappy(duration: 0.28),
-                   value: [manager.routerEnabled, manager.embedEnabled, manager.statusMessage.isEmpty, manager.allowLAN])
+        .animation(
+            reduceMotion ? nil : .snappy(duration: 0.28),
+            value: [manager.routerEnabled, manager.embedEnabled, manager.statusMessage.isEmpty, manager.allowLAN])
     }
 
     private var footer: some View {
@@ -435,11 +441,14 @@ struct MenuBarContentView: View {
         openWindow(id: "settings")
     }
 
-    private func serviceRow(_ name: String, port: String, path: String, status: ServerStatus,
-                            onStart: @escaping () -> Void, onStop: @escaping () -> Void) -> some View {
-        ServiceRow(name: name, host: (manager.allowLAN ? manager.localIPAddress() : nil) ?? "127.0.0.1",
-                   port: port.trimmingCharacters(in: .whitespaces), path: path, status: status,
-                   onCopy: { manager.statusMessage = "Copied \(name) endpoint" },
-                   onStart: onStart, onStop: onStop)
+    private func serviceRow(
+        _ name: String, port: String, path: String, status: ServerStatus,
+        onStart: @escaping () -> Void, onStop: @escaping () -> Void
+    ) -> some View {
+        ServiceRow(
+            name: name, host: (manager.allowLAN ? manager.localIPAddress() : nil) ?? "127.0.0.1",
+            port: port.trimmingCharacters(in: .whitespaces), path: path, status: status,
+            onCopy: { manager.statusMessage = "Copied \(name) endpoint" },
+            onStart: onStart, onStop: onStop)
     }
 }

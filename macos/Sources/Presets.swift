@@ -63,17 +63,29 @@ extension ServerManager {
     }
 
     func applySaved(_ preset: Preset) {
-        let wasRunning = mainStatus != .offline || routerStatus != .offline || embedderStatus != .offline
+        let wasRunning =
+            mainStatus != .offline || routerStatus != .offline || embedderStatus != .offline
             || extraStatus.values.contains { $0 != .offline }
         // Stop first, while ports and names still describe the running servers, and wait for them to exit.
         if wasRunning { stopStack(wait: true) }
         let p = preset.profile
-        mainModel = p.mainModel; mainPort = p.mainPort; mainKVSize = p.mainKVSize; kvBits = p.kvBits
-        thinkingBudget = p.thinkingBudget; apcEnabled = p.apcEnabled; mainExtraFlags = p.mainExtraFlags
-        routerEnabled = p.routerEnabled; routerModel = p.routerModel; routerPort = p.routerPort
-        routerKVSize = p.routerKVSize; routerExtraFlags = p.routerExtraFlags
-        embedEnabled = p.embedEnabled; embedModel = p.embedModel; embedPort = p.embedPort
-        embedExtraFlags = p.embedExtraFlags; allowLAN = p.allowLAN
+        mainModel = p.mainModel
+        mainPort = p.mainPort
+        mainKVSize = p.mainKVSize
+        kvBits = p.kvBits
+        thinkingBudget = p.thinkingBudget
+        apcEnabled = p.apcEnabled
+        mainExtraFlags = p.mainExtraFlags
+        routerEnabled = p.routerEnabled
+        routerModel = p.routerModel
+        routerPort = p.routerPort
+        routerKVSize = p.routerKVSize
+        routerExtraFlags = p.routerExtraFlags
+        embedEnabled = p.embedEnabled
+        embedModel = p.embedModel
+        embedPort = p.embedPort
+        embedExtraFlags = p.embedExtraFlags
+        allowLAN = p.allowLAN
         extras = p.extras ?? []
         maxTokens = p.maxTokens ?? "auto"
         if wasRunning { startStack() }

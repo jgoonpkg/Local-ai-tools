@@ -1,8 +1,14 @@
 import SwiftUI
 
 enum Pane: String, CaseIterable, Identifiable {
-    case general = "General", models = "Models", runtime = "Runtime", main = "Main Model"
-    case router = "Router", embedder = "Embedder", extra = "Other Models", logs = "Logs"
+    case general = "General"
+    case models = "Models"
+    case runtime = "Runtime"
+    case main = "Main Model"
+    case router = "Router"
+    case embedder = "Embedder"
+    case extra = "Other Models"
+    case logs = "Logs"
 
     static let simple: [Pane] = [.models, .general, .logs]
     static let advanced: [Pane] = [.main, .embedder, .router, .extra, .runtime]
@@ -174,15 +180,21 @@ struct SettingsView: View {
         }
         if manager.serverModule == "mlx_vlm.server" {
             Section {
-                choice("Longest answer", "Longer answers take more time and memory. Never more than half of what it can read at once.",
-                       $manager.maxTokens, [("auto", "Automatic"), ("2048", "Short"), ("4096", "Medium"), ("8192", "Long")])
-                    .help("Max tokens. Automatic is a quarter of the KV size, up to 8,192. Apps that send their own limit still use it.")
-                field("How much it can read at once", "In tokens, about ¾ of a word each. Higher uses more memory.",
-                      text: $manager.mainKVSize, prompt: "24576")
-                    .help("KV size (--max-kv-size)")
-                field("Thinking limit", "In tokens. Higher lets it think longer before it answers, which is slower.",
-                      text: $manager.thinkingBudget, prompt: "1024")
-                    .help("Thinking budget (--thinking-budget)")
+                choice(
+                    "Longest answer", "Longer answers take more time and memory. Never more than half of what it can read at once.",
+                    $manager.maxTokens, [("auto", "Automatic"), ("2048", "Short"), ("4096", "Medium"), ("8192", "Long")]
+                )
+                .help("Max tokens. Automatic is a quarter of the KV size, up to 8,192. Apps that send their own limit still use it.")
+                field(
+                    "How much it can read at once", "In tokens, about ¾ of a word each. Higher uses more memory.",
+                    text: $manager.mainKVSize, prompt: "24576"
+                )
+                .help("KV size (--max-kv-size)")
+                field(
+                    "Thinking limit", "In tokens. Higher lets it think longer before it answers, which is slower.",
+                    text: $manager.thinkingBudget, prompt: "1024"
+                )
+                .help("Thinking budget (--thinking-budget)")
                 Toggle(isOn: $manager.apcEnabled) {
                     Text("Remember the chat for faster replies")
                     Text("Follow-up messages don't read the whole chat again.")
@@ -196,9 +208,11 @@ struct SettingsView: View {
         }
         Section("Advanced") {
             if manager.serverModule == "mlx_vlm.server" {
-                choice("Memory saver", "Stores the chat in less memory. Stronger can make answers slightly worse.",
-                       $manager.kvBits, [("", "Off"), ("8", "Light"), ("4", "Strong")])
-                    .help("KV bits (--kv-bits). Light is 8-bit, Strong is 4-bit.")
+                choice(
+                    "Memory saver", "Stores the chat in less memory. Stronger can make answers slightly worse.",
+                    $manager.kvBits, [("", "Off"), ("8", "Light"), ("4", "Strong")]
+                )
+                .help("KV bits (--kv-bits). Light is 8-bit, Strong is 4-bit.")
             }
             field("Extra flags", text: $manager.mainExtraFlags, prompt: "e.g. --draft-model …")
         }
@@ -215,8 +229,10 @@ struct SettingsView: View {
                 }
                 field("Port", text: $manager.routerPort, prompt: "8081")
                 if manager.serverModule == "mlx_vlm.server" {
-                    field("How much it can read at once", "In tokens. Higher uses more memory.", text: $manager.routerKVSize, prompt: "8192")
-                        .help("KV size (--max-kv-size)")
+                    field(
+                        "How much it can read at once", "In tokens. Higher uses more memory.", text: $manager.routerKVSize, prompt: "8192"
+                    )
+                    .help("KV size (--max-kv-size)")
                 }
                 field("Extra flags", text: $manager.routerExtraFlags, prompt: "Optional CLI flags")
             }
@@ -249,7 +265,8 @@ struct SettingsView: View {
         }
     }
 
-    private func choice(_ title: String, _ detail: String, _ value: Binding<String>, _ options: [(tag: String, name: String)]) -> some View {
+    private func choice(_ title: String, _ detail: String, _ value: Binding<String>, _ options: [(tag: String, name: String)]) -> some View
+    {
         Picker(selection: value) {
             ForEach(options, id: \.tag) { Text($0.name).tag($0.tag) }
             // A value set in stack.json or an older version stays visible and selected.
@@ -275,7 +292,9 @@ struct SettingsView: View {
 // MARK: - Logs
 
 enum LogSeverity: String, CaseIterable {
-    case error = "Error", warn = "Warn", info = "Info"
+    case error = "Error"
+    case warn = "Warn"
+    case info = "Info"
 
     var color: Color {
         switch self {
@@ -299,7 +318,8 @@ struct LogLine: Identifiable, Equatable {
         for raw in content.split(separator: "\n", omittingEmptySubsequences: false) {
             let text = String(raw)
             if ["ERROR", "CRITICAL"].contains(where: { text.contains(" - \($0) - ") || text.hasPrefix("\($0):") })
-                || text.hasPrefix("Traceback") {
+                || text.hasPrefix("Traceback")
+            {
                 severity = .error
             } else if text.contains(" - WARNING - ") || text.hasPrefix("WARNING:") || text.contains("Warning: ") {
                 severity = .warn
@@ -331,12 +351,12 @@ struct LogLine: Identifiable, Equatable {
     }
 
     #if DEBUG
-    static let selfCheck: Void = {
-        let lines = parse("INFO: up\nTraceback (most recent call last):\n  File x\n2026 - WARNING - error=1\n", startingAt: 0)
-        assert(lines.map(\.severity) == [.info, .error, .error, .warn])
-        assert(lines[1].id == 9)
-        assert(String(lines[3].styled.characters) == lines[3].text)  // styling never alters the text
-    }()
+        static let selfCheck: Void = {
+            let lines = parse("INFO: up\nTraceback (most recent call last):\n  File x\n2026 - WARNING - error=1\n", startingAt: 0)
+            assert(lines.map(\.severity) == [.info, .error, .error, .warn])
+            assert(lines[1].id == 9)
+            assert(String(lines[3].styled.characters) == lines[3].text)  // styling never alters the text
+        }()
     #endif
 
     static let tailBytes = 524_288
@@ -438,14 +458,16 @@ private struct LogsView: View {
             // Pause on a move up that the user made: new lines, filtering and resizing change a height,
             // and layout settling after them has no input behind it.
             .onScrollGeometryChange(for: ScrollState.self) { g in
-                ScrollState(offset: g.contentOffset.y, contentHeight: g.contentSize.height,
-                            viewHeight: g.containerSize.height, topInset: g.contentInsets.top,
-                            bottomInset: g.contentInsets.bottom,
-                            distanceFromBottom: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY)
+                ScrollState(
+                    offset: g.contentOffset.y, contentHeight: g.contentSize.height,
+                    viewHeight: g.containerSize.height, topInset: g.contentInsets.top,
+                    bottomInset: g.contentInsets.bottom,
+                    distanceFromBottom: g.contentSize.height + g.contentInsets.bottom - g.visibleRect.maxY)
             } action: { old, new in
                 if liveTail, input.isActive, new.contentHeight == old.contentHeight, new.viewHeight == old.viewHeight,
-                   new.topInset == old.topInset, new.bottomInset == old.bottomInset,
-                   new.offset < old.offset, new.distanceFromBottom > 40 {
+                    new.topInset == old.topInset, new.bottomInset == old.bottomInset,
+                    new.offset < old.offset, new.distanceFromBottom > 40
+                {
                     liveTail = false
                 } else if !input.isActive, new.distanceFromBottom > 40 {
                     // A long jump lands on estimated row heights; correct it once they are real.
@@ -475,7 +497,7 @@ private struct LogsView: View {
         .navigationSubtitle((lines.last?.id ?? 0) >= LogLine.tailBytes ? "Last 512 KB" : "")
         .task(id: path) {
             #if DEBUG
-            _ = LogLine.selfCheck
+                _ = LogLine.selfCheck
             #endif
             lines = []
             liveTail = true  // a paused offset means nothing in a different log
@@ -510,13 +532,16 @@ private struct LogsView: View {
                 .padding(.horizontal, 3)
 
             ForEach(LogSeverity.allCases, id: \.self) { severity in
-                Toggle(severity.rawValue, isOn: Binding(
-                    get: { shown.contains(severity) },
-                    set: { if $0 { shown.insert(severity) } else { shown.remove(severity) } }
-                ))
+                Toggle(
+                    severity.rawValue,
+                    isOn: Binding(
+                        get: { shown.contains(severity) },
+                        set: { if $0 { shown.insert(severity) } else { shown.remove(severity) } }
+                    )
+                )
                 .toggleStyle(.button)
                 .tint(severity.color)
-            .fixedSize()
+                .fixedSize()
             }
 
             Toggle("Hide /health", systemImage: "heart.slash", isOn: $hideHealth)
@@ -531,8 +556,8 @@ private struct LogsView: View {
                 .foregroundStyle(liveTail ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 .help("Scroll up to pause; turn on to jump to the newest line")
             CopyButton(title: "Copy All", text: { visible.map(\.text).joined(separator: "\n") })
-            .help("Copy the lines shown")
-            .disabled(visible.isEmpty)
+                .help("Copy the lines shown")
+                .disabled(visible.isEmpty)
             Menu("More", systemImage: "ellipsis") {
                 Button("Clear Log") {
                     manager.clearCurrentLog()

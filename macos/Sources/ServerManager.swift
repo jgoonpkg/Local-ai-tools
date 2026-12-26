@@ -1,7 +1,7 @@
 import AppKit
-import Foundation
 import Combine
 import Darwin
+import Foundation
 
 public enum ServerStatus: String {
     case offline = "Offline"
@@ -56,30 +56,54 @@ public final class ServerManager: ObservableObject {
         didSet { UserDefaults.standard.set(serverModule, forKey: "lai_module") }
     }
     @Published public var logsDir: String = UserDefaults.standard.string(forKey: "lai_logs_dir") ?? "~/local-ai/logs" {
-        didSet { UserDefaults.standard.set(logsDir, forKey: "lai_logs_dir"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(logsDir, forKey: "lai_logs_dir")
+            syncStackConfig()
+        }
     }
 
     // Main
     @Published public var mainModel: String = UserDefaults.standard.string(forKey: "lai_main_model") ?? "~/local-ai/models/main-lm" {
-        didSet { UserDefaults.standard.set(mainModel, forKey: "lai_main_model"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(mainModel, forKey: "lai_main_model")
+            syncStackConfig()
+        }
     }
     @Published public var mainPort: String = UserDefaults.standard.string(forKey: "lai_main_port") ?? "8080" {
-        didSet { UserDefaults.standard.set(mainPort, forKey: "lai_main_port"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(mainPort, forKey: "lai_main_port")
+            syncStackConfig()
+        }
     }
     @Published public var mainKVSize: String = UserDefaults.standard.string(forKey: "lai_main_kv") ?? "24576" {
-        didSet { UserDefaults.standard.set(mainKVSize, forKey: "lai_main_kv"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(mainKVSize, forKey: "lai_main_kv")
+            syncStackConfig()
+        }
     }
     @Published public var kvBits: String = UserDefaults.standard.string(forKey: "lai_kv_bits") ?? "4" {
-        didSet { UserDefaults.standard.set(kvBits, forKey: "lai_kv_bits"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(kvBits, forKey: "lai_kv_bits")
+            syncStackConfig()
+        }
     }
     @Published public var thinkingBudget: String = UserDefaults.standard.string(forKey: "lai_think") ?? "1024" {
-        didSet { UserDefaults.standard.set(thinkingBudget, forKey: "lai_think"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(thinkingBudget, forKey: "lai_think")
+            syncStackConfig()
+        }
     }
     @Published public var maxTokens: String = UserDefaults.standard.string(forKey: "lai_max_tokens") ?? "auto" {
-        didSet { UserDefaults.standard.set(maxTokens, forKey: "lai_max_tokens"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(maxTokens, forKey: "lai_max_tokens")
+            syncStackConfig()
+        }
     }
     @Published public var apcEnabled: Bool = UserDefaults.standard.object(forKey: "lai_apc") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(apcEnabled, forKey: "lai_apc"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(apcEnabled, forKey: "lai_apc")
+            syncStackConfig()
+        }
     }
     @Published public var mainExtraFlags: String = UserDefaults.standard.string(forKey: "lai_main_flags") ?? "" {
         didSet { UserDefaults.standard.set(mainExtraFlags, forKey: "lai_main_flags") }
@@ -87,16 +111,28 @@ public final class ServerManager: ObservableObject {
 
     // Router
     @Published public var routerEnabled: Bool = UserDefaults.standard.object(forKey: "lai_router_on") as? Bool ?? hasFolder("router") {
-        didSet { UserDefaults.standard.set(routerEnabled, forKey: "lai_router_on"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(routerEnabled, forKey: "lai_router_on")
+            syncStackConfig()
+        }
     }
     @Published public var routerModel: String = UserDefaults.standard.string(forKey: "lai_router_model") ?? "~/local-ai/models/router" {
-        didSet { UserDefaults.standard.set(routerModel, forKey: "lai_router_model"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(routerModel, forKey: "lai_router_model")
+            syncStackConfig()
+        }
     }
     @Published public var routerPort: String = UserDefaults.standard.string(forKey: "lai_router_port") ?? "8081" {
-        didSet { UserDefaults.standard.set(routerPort, forKey: "lai_router_port"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(routerPort, forKey: "lai_router_port")
+            syncStackConfig()
+        }
     }
     @Published public var routerKVSize: String = UserDefaults.standard.string(forKey: "lai_router_kv") ?? "8192" {
-        didSet { UserDefaults.standard.set(routerKVSize, forKey: "lai_router_kv"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(routerKVSize, forKey: "lai_router_kv")
+            syncStackConfig()
+        }
     }
     @Published public var routerExtraFlags: String = UserDefaults.standard.string(forKey: "lai_router_flags") ?? "" {
         didSet { UserDefaults.standard.set(routerExtraFlags, forKey: "lai_router_flags") }
@@ -104,13 +140,22 @@ public final class ServerManager: ObservableObject {
 
     // Embedder
     @Published public var embedEnabled: Bool = UserDefaults.standard.object(forKey: "lai_embed_on") as? Bool ?? hasFolder("embedder") {
-        didSet { UserDefaults.standard.set(embedEnabled, forKey: "lai_embed_on"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(embedEnabled, forKey: "lai_embed_on")
+            syncStackConfig()
+        }
     }
     @Published public var embedModel: String = UserDefaults.standard.string(forKey: "lai_embed_model") ?? "~/local-ai/models/embedder" {
-        didSet { UserDefaults.standard.set(embedModel, forKey: "lai_embed_model"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(embedModel, forKey: "lai_embed_model")
+            syncStackConfig()
+        }
     }
     @Published public var embedPort: String = UserDefaults.standard.string(forKey: "lai_embed_port") ?? "8082" {
-        didSet { UserDefaults.standard.set(embedPort, forKey: "lai_embed_port"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(embedPort, forKey: "lai_embed_port")
+            syncStackConfig()
+        }
     }
     @Published public var embedExtraFlags: String = UserDefaults.standard.string(forKey: "lai_embed_flags") ?? "" {
         didSet { UserDefaults.standard.set(embedExtraFlags, forKey: "lai_embed_flags") }
@@ -118,7 +163,10 @@ public final class ServerManager: ObservableObject {
 
     // Extra labelled models and saved presets
     @Published public var extras: [ExtraModel] = ServerManager.loadStored("lai_extras") ?? [] {
-        didSet { ServerManager.store(extras, "lai_extras"); syncStackConfig() }
+        didSet {
+            ServerManager.store(extras, "lai_extras")
+            syncStackConfig()
+        }
     }
     @Published public var presets: [Preset] = ServerManager.initialPresets() {
         didSet { ServerManager.store(presets, "lai_presets") }
@@ -128,7 +176,10 @@ public final class ServerManager: ObservableObject {
 
     // Lifecycle & Network
     @Published public var allowLAN: Bool = UserDefaults.standard.bool(forKey: "lai_allow_lan") {
-        didSet { UserDefaults.standard.set(allowLAN, forKey: "lai_allow_lan"); syncStackConfig() }
+        didSet {
+            UserDefaults.standard.set(allowLAN, forKey: "lai_allow_lan")
+            syncStackConfig()
+        }
     }
     @Published public var autoStartOnLaunch: Bool = UserDefaults.standard.bool(forKey: "lai_auto_start") {
         didSet { UserDefaults.standard.set(autoStartOnLaunch, forKey: "lai_auto_start") }
@@ -186,20 +237,26 @@ public final class ServerManager: ObservableObject {
     private func loadStackConfigIfPresent() {
         let url = stackConfigURL
         guard let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (json["version"] as? Int) == 1 else { return }
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            (json["version"] as? Int) == 1
+        else { return }
         isHydratingConfig = true
         defer { isHydratingConfig = false }
 
         if let lan = json["allow_lan"] as? Bool { allowLAN = lan }
         if let ctx = json["ctx"] as? Int { mainKVSize = String(ctx) }
         if let rCtx = json["router_ctx"] as? Int { routerKVSize = String(rCtx) }
-        if let bits = json["kv_bits"] as? String { kvBits = bits }
-        else if let bits = json["kv_bits"] as? Int { kvBits = String(bits) }
-        if let think = json["thinking_budget"] as? String { thinkingBudget = think }
-        else if let think = json["thinking_budget"] as? Int { thinkingBudget = String(think) }
-        if let tokens = json["max_tokens"] as? String { maxTokens = tokens }
-        else if let tokens = json["max_tokens"] as? Int { maxTokens = String(tokens) }
+        if let bits = json["kv_bits"] as? String { kvBits = bits } else if let bits = json["kv_bits"] as? Int { kvBits = String(bits) }
+        if let think = json["thinking_budget"] as? String {
+            thinkingBudget = think
+        } else if let think = json["thinking_budget"] as? Int {
+            thinkingBudget = String(think)
+        }
+        if let tokens = json["max_tokens"] as? String {
+            maxTokens = tokens
+        } else if let tokens = json["max_tokens"] as? Int {
+            maxTokens = String(tokens)
+        }
         if let apc = json["apc"] as? Bool { apcEnabled = apc }
         if let logs = json["logs_dir"] as? String, !logs.isEmpty { logsDir = logs }
 
@@ -215,7 +272,8 @@ public final class ServerManager: ObservableObject {
         if extras.isEmpty, let saved = json["extra"] as? [[String: Any]] {
             extras = saved.compactMap {
                 guard let label = $0["label"] as? String, let model = $0["model"] as? String,
-                      let port = $0["port"] as? Int else { return nil }
+                    let port = $0["port"] as? Int
+                else { return nil }
                 return ExtraModel(label: label, model: model, port: String(port))
             }
         }
@@ -231,7 +289,8 @@ public final class ServerManager: ObservableObject {
         let url = stackConfigURL
         var json: [String: Any] = [:]
         if let data = try? Data(contentsOf: url),
-           let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
             json = existing
         }
         json["version"] = 1
@@ -294,7 +353,7 @@ public final class ServerManager: ObservableObject {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
-              let written = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+            let written = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
         else { return false }
         return Double(info.pbi_start_tvsec) <= written.timeIntervalSince1970 + 5
     }
@@ -351,7 +410,11 @@ public final class ServerManager: ObservableObject {
     }
 
     public func refreshStatus() {
-        let mPort = mainPort, rPort = routerPort, rOn = routerEnabled, ePort = embedPort, eOn = embedEnabled
+        let mPort = mainPort
+        let rPort = routerPort
+        let rOn = routerEnabled
+        let ePort = embedPort
+        let eOn = embedEnabled
         let mem = readMemorySummary()
         let extraList = extras
         Task {
@@ -362,9 +425,10 @@ public final class ServerManager: ObservableObject {
             for extra in extraList { up[extra.id] = await checkHealth(port: extra.port) }
             let upExtras = up
             await MainActor.run {
-                self.extraStatus = Dictionary(uniqueKeysWithValues: extraList.map {
-                    ($0.id, upExtras[$0.id] == true ? .online : (self.isAlive($0.processName) ? .loading : .offline))
-                })
+                self.extraStatus = Dictionary(
+                    uniqueKeysWithValues: extraList.map {
+                        ($0.id, upExtras[$0.id] == true ? .online : (self.isAlive($0.processName) ? .loading : .offline))
+                    })
                 self.mainStatus = mUp ? .online : (self.isAlive("server") ? .loading : .offline)
                 self.routerStatus = !rOn ? .offline : (rUp ? .online : (self.isAlive("router") ? .loading : .offline))
                 self.embedderStatus = !eOn ? .offline : (eUp ? .online : (self.isAlive("embedder") ? .loading : .offline))
@@ -398,7 +462,8 @@ public final class ServerManager: ObservableObject {
 
     private func rotateLogIfNeeded(_ path: String) {
         if let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-           let size = attrs[.size] as? NSNumber, size.intValue > 2_097_152 {
+            let size = attrs[.size] as? NSNumber, size.intValue > 2_097_152
+        {
             try? FileManager.default.removeItem(atPath: path + ".1")
             try? FileManager.default.moveItem(atPath: path, toPath: path + ".1")
         }
@@ -417,7 +482,9 @@ public final class ServerManager: ObservableObject {
     func python() -> String? {
         let py = expand(pythonPath)
         if FileManager.default.isExecutableFile(atPath: py) { return py }
-        statusMessage = pythonPath == Engine.defaultPython ? "Nothing is set up yet. Open Models and click Set Up."
+        statusMessage =
+            pythonPath == Engine.defaultPython
+            ? "Nothing is set up yet. Open Models and click Set Up."
             : "Python not found at \(py). Check Settings → Runtime."
         return nil
     }
@@ -437,7 +504,9 @@ public final class ServerManager: ObservableObject {
             statusMessage = "The main model is missing. Open Models and set one up."
             return
         }
-        var args = ["-m", serverModule, "--host", bindHost, "--port", mainPort.trimmingCharacters(in: .whitespaces), "--model", expand(mainModel)]
+        var args = [
+            "-m", serverModule, "--host", bindHost, "--port", mainPort.trimmingCharacters(in: .whitespaces), "--model", expand(mainModel),
+        ]
         if serverModule == "mlx_vlm.server" {
             if !mainKVSize.isEmpty { args += ["--max-kv-size", mainKVSize] }
             if !kvBits.isEmpty { args += ["--kv-bits", kvBits] }
@@ -455,7 +524,8 @@ public final class ServerManager: ObservableObject {
             env["APC_DISK_MAX_GB"] = "5"
         }
         if serverModule == "mlx_vlm.server", maxTokens != "auto" || env["MLX_VLM_MAX_TOKENS"] == nil,
-           let limit = mlxMaxTokens(choice: maxTokens, contextSize: mainKVSize) {
+            let limit = mlxMaxTokens(choice: maxTokens, contextSize: mainKVSize)
+        {
             env["MLX_VLM_MAX_TOKENS"] = String(limit)
         }
         if spawnServer(name: "server", python: py, args: args, env: env) {
@@ -475,12 +545,18 @@ public final class ServerManager: ObservableObject {
         guard let py = python() else { return }
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
         guard routerEnabled && routerStatus == .offline else { return }
-        guard !isMissing(routerModel) else { statusMessage = "The router's model is missing. Choose one in Settings → Router, or turn it off."; return }
+        guard !isMissing(routerModel) else {
+            statusMessage = "The router's model is missing. Choose one in Settings → Router, or turn it off."
+            return
+        }
         // A reranker loaded with --model is loaded a second time by /v1/rerank.
-        let isReranker = serverModule == "mlx_vlm.server"
+        let isReranker =
+            serverModule == "mlx_vlm.server"
             && (expand(routerModel) as NSString).lastPathComponent.lowercased().contains("reranker")
-        var args = ["-m", serverModule, "--host", bindHost, "--port", routerPort.trimmingCharacters(in: .whitespaces),
-                    isReranker ? "--reranker-model" : "--model", expand(routerModel)]
+        var args = [
+            "-m", serverModule, "--host", bindHost, "--port", routerPort.trimmingCharacters(in: .whitespaces),
+            isReranker ? "--reranker-model" : "--model", expand(routerModel),
+        ]
         if serverModule == "mlx_vlm.server" {
             if !routerKVSize.isEmpty { args += ["--max-kv-size", routerKVSize] }
             args += ["--max-num-seqs", "1"]
@@ -504,8 +580,13 @@ public final class ServerManager: ObservableObject {
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
         let emb = expand(embedModel)
         guard embedEnabled && embedderStatus == .offline else { return }
-        guard !isMissing(emb) else { statusMessage = "The embedder's model is missing. Choose one in Settings → Embedder, or turn it off."; return }
-        var args = ["-m", serverModule, "--host", bindHost, "--port", embedPort.trimmingCharacters(in: .whitespaces), "--embedding-model", emb]
+        guard !isMissing(emb) else {
+            statusMessage = "The embedder's model is missing. Choose one in Settings → Embedder, or turn it off."
+            return
+        }
+        var args = [
+            "-m", serverModule, "--host", bindHost, "--port", embedPort.trimmingCharacters(in: .whitespaces), "--embedding-model", emb,
+        ]
         args += splitFlags(embedExtraFlags)
         if spawnServer(name: "embedder", python: py, args: args, env: ProcessInfo.processInfo.environment) {
             didStartEmbedder = true
@@ -523,16 +604,19 @@ public final class ServerManager: ObservableObject {
     /// Lets other apps use the set-up picture, voice, transcription and reading models on port 8084. It holds no model until one of them is asked for.
     func startJobs() {
         ModelSetup.shared.rescan()
-        let py = expand(pythonPath), script = Engine.script("jobs_server.py")
+        let py = expand(pythonPath)
+        let script = Engine.script("jobs_server.py")
         stopServer(name: "jobs", sync: true)
         let models = Job.allCases.filter { $0 != .chat }.compactMap { job in
             ModelSetup.shared.folder(for: job).map { "\(job.rawValue)=\($0)" }
         }
         guard !models.isEmpty, FileManager.default.isExecutableFile(atPath: py),
-              FileManager.default.fileExists(atPath: script) else { return }
-        _ = spawnServer(name: "jobs", python: py, args: [script, "8084"] + models,
-                        // A cache file written next to the script would break the app's signature.
-                        env: ProcessInfo.processInfo.environment.merging(["PYTHONDONTWRITEBYTECODE": "1"]) { $1 })
+            FileManager.default.fileExists(atPath: script)
+        else { return }
+        _ = spawnServer(
+            name: "jobs", python: py, args: [script, "8084"] + models,
+            // A cache file written next to the script would break the app's signature.
+            env: ProcessInfo.processInfo.environment.merging(["PYTHONDONTWRITEBYTECODE": "1"]) { $1 })
     }
 
     public func startStack() {
@@ -549,9 +633,21 @@ public final class ServerManager: ObservableObject {
         let sync = wait
         stopServer(name: "jobs", sync: sync)
         for extra in extras where !onlyIfStartedByApp || startedExtras.contains(extra.id) { stopExtra(extra, sync: sync) }
-        if !onlyIfStartedByApp || didStartMain { stopServer(name: "server", sync: sync); didStartMain = false; mainStatus = .offline }
-        if !onlyIfStartedByApp || didStartRouter { stopServer(name: "router", sync: sync); didStartRouter = false; routerStatus = .offline }
-        if !onlyIfStartedByApp || didStartEmbedder { stopServer(name: "embedder", sync: sync); didStartEmbedder = false; embedderStatus = .offline }
+        if !onlyIfStartedByApp || didStartMain {
+            stopServer(name: "server", sync: sync)
+            didStartMain = false
+            mainStatus = .offline
+        }
+        if !onlyIfStartedByApp || didStartRouter {
+            stopServer(name: "router", sync: sync)
+            didStartRouter = false
+            routerStatus = .offline
+        }
+        if !onlyIfStartedByApp || didStartEmbedder {
+            stopServer(name: "embedder", sync: sync)
+            didStartEmbedder = false
+            embedderStatus = .offline
+        }
         statusMessage = "Stopped."
         if !sync {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.refreshStatus() }
@@ -604,7 +700,10 @@ public final class ServerManager: ObservableObject {
         rotateLogIfNeeded(logPath)
         // Append, so a cleared log restarts at the top and a crash stays readable after a restart.
         let descriptor = open(logPath, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o644)
-        guard descriptor >= 0 else { statusMessage = "Cannot write \(logPath)"; return false }
+        guard descriptor >= 0 else {
+            statusMessage = "Cannot write \(logPath)"
+            return false
+        }
         let handle = FileHandle(fileDescriptor: descriptor)
         defer { try? handle.close() }
         let p = Process()

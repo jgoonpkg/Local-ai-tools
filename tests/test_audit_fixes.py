@@ -51,11 +51,13 @@ class EmbedderTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.stack = Path(tmp.name) / "stack.json"
         self.db = str(Path(tmp.name) / "memory.db")
-        for patch in (mock.patch.dict("os.environ", {"LOCAL_AI_CONFIG": str(self.stack)}),
-                      mock.patch.object(memory_cli, "DB_PATH", self.db),
-                      mock.patch.object(memory_cli, "EMBED_URL", None),
-                      mock.patch.object(memory_cli, "EMBED_MODEL", None),
-                      mock.patch.object(memory_cli, "get_embedding", self.fake_embedding)):
+        for patch in (
+            mock.patch.dict("os.environ", {"LOCAL_AI_CONFIG": str(self.stack)}),
+            mock.patch.object(memory_cli, "DB_PATH", self.db),
+            mock.patch.object(memory_cli, "EMBED_URL", None),
+            mock.patch.object(memory_cli, "EMBED_MODEL", None),
+            mock.patch.object(memory_cli, "get_embedding", self.fake_embedding),
+        ):
             patch.start()
             self.addCleanup(patch.stop)
         self.dim = 4
@@ -80,11 +82,13 @@ class EmbedderTests(unittest.TestCase):
         return conn
 
     def test_model_and_port_follow_stack_json(self):
-        self.assertEqual((memory_cli.embed_model(), memory_cli.embed_url()),
-                         ("/m/old", "http://127.0.0.1:8082/v1/embeddings"))
+        self.assertEqual(
+            (memory_cli.embed_model(), memory_cli.embed_url()), ("/m/old", "http://127.0.0.1:8082/v1/embeddings")
+        )
         self.use("/m/new", 9000)
-        self.assertEqual((memory_cli.embed_model(), memory_cli.embed_url()),
-                         ("/m/new", "http://127.0.0.1:9000/v1/embeddings"))
+        self.assertEqual(
+            (memory_cli.embed_model(), memory_cli.embed_url()), ("/m/new", "http://127.0.0.1:9000/v1/embeddings")
+        )
 
     def test_other_embedder_is_refused_until_reindex(self):
         conn = self.saved()
@@ -115,8 +119,13 @@ class EmbedderTests(unittest.TestCase):
 class StackTests(unittest.TestCase):
     def test_half_filled_extras_are_skipped(self):
         cfg = stack.default_config()
-        cfg["extra"] = [{"model": "", "port": 8083}, {"model": "  ", "port": 8084}, {"model": "/m/a"},
-                        {"model": "/m/b", "port": 0}, {"model": "/m/ok", "port": 8085}]
+        cfg["extra"] = [
+            {"model": "", "port": 8083},
+            {"model": "  ", "port": 8084},
+            {"model": "/m/a"},
+            {"model": "/m/b", "port": 0},
+            {"model": "/m/ok", "port": 8085},
+        ]
         for os_name, arch in (("Darwin", "arm64"), ("Linux", "x86_64")):
             _, specs = stack.plan_processes(os_name, arch, cfg, python_exe="/py")
             self.assertEqual([s.name for s in specs if s.name.startswith("extra")], ["extra-8085"])
@@ -135,8 +144,10 @@ class StackTests(unittest.TestCase):
             cfg["logs_dir"] = tmp
             cfg["router"]["enabled"] = False
             config.write_text(json.dumps(cfg))
-            with mock.patch.object(stack, "stop_name", lambda name, _: name) as _, \
-                    mock.patch.object(sys, "argv", ["stack.py", "stop", "--config", str(config)]), \
-                    mock.patch("builtins.print") as printed:
+            with (
+                mock.patch.object(stack, "stop_name", lambda name, _: name) as _,
+                mock.patch.object(sys, "argv", ["stack.py", "stop", "--config", str(config)]),
+                mock.patch("builtins.print") as printed,
+            ):
                 self.assertEqual(stack.main(), 0)
             self.assertEqual(printed.call_args.args[0].split("\n"), ["extra-8083", "router", "server"])

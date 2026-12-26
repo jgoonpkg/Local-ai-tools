@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Retrieval evaluation harness for local-ai-tools."""
+
 from __future__ import annotations
 
 import argparse
@@ -107,8 +108,7 @@ def percentile(values: list[float], pct: float) -> float:
     return round(ordered[idx], 2)
 
 
-def evaluate_case(case: dict, key_to_id: dict[str, int], id_to_key: dict[int, str],
-                  default_k: int) -> dict:
+def evaluate_case(case: dict, key_to_id: dict[str, int], id_to_key: dict[int, str], default_k: int) -> dict:
     k = int(case.get("k", default_k))
     category = case.get("category")
     source = case.get("source")

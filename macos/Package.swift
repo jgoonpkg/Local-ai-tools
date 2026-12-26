@@ -16,7 +16,7 @@ let package = Package(
             name: "LocalAITests",
             dependencies: ["LocalAI"],
             path: "Tests/LocalAITests"
-        )
+        ),
     ],
     swiftLanguageModes: [.v5]
 )
