@@ -186,20 +186,26 @@ public final class ServerManager: ObservableObject {
     private func loadStackConfigIfPresent() {
         let url = stackConfigURL
         guard let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (json["version"] as? Int) == 1 else { return }
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            (json["version"] as? Int) == 1
+        else { return }
         isHydratingConfig = true
         defer { isHydratingConfig = false }
 
         if let lan = json["allow_lan"] as? Bool { allowLAN = lan }
         if let ctx = json["ctx"] as? Int { mainKVSize = String(ctx) }
         if let rCtx = json["router_ctx"] as? Int { routerKVSize = String(rCtx) }
-        if let bits = json["kv_bits"] as? String { kvBits = bits }
-        else if let bits = json["kv_bits"] as? Int { kvBits = String(bits) }
-        if let think = json["thinking_budget"] as? String { thinkingBudget = think }
-        else if let think = json["thinking_budget"] as? Int { thinkingBudget = String(think) }
-        if let tokens = json["max_tokens"] as? String { maxTokens = tokens }
-        else if let tokens = json["max_tokens"] as? Int { maxTokens = String(tokens) }
+        if let bits = json["kv_bits"] as? String { kvBits = bits } else if let bits = json["kv_bits"] as? Int { kvBits = String(bits) }
+        if let think = json["thinking_budget"] as? String {
+            thinkingBudget = think
+        } else if let think = json["thinking_budget"] as? Int {
+            thinkingBudget = String(think)
+        }
+        if let tokens = json["max_tokens"] as? String {
+            maxTokens = tokens
+        } else if let tokens = json["max_tokens"] as? Int {
+            maxTokens = String(tokens)
+        }
         if let apc = json["apc"] as? Bool { apcEnabled = apc }
         if let logs = json["logs_dir"] as? String, !logs.isEmpty { logsDir = logs }
 
@@ -215,7 +221,8 @@ public final class ServerManager: ObservableObject {
         if extras.isEmpty, let saved = json["extra"] as? [[String: Any]] {
             extras = saved.compactMap {
                 guard let label = $0["label"] as? String, let model = $0["model"] as? String,
-                      let port = $0["port"] as? Int else { return nil }
+                    let port = $0["port"] as? Int
+                else { return nil }
                 return ExtraModel(label: label, model: model, port: String(port))
             }
         }
@@ -231,7 +238,8 @@ public final class ServerManager: ObservableObject {
         let url = stackConfigURL
         var json: [String: Any] = [:]
         if let data = try? Data(contentsOf: url),
-           let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
             json = existing
         }
         json["version"] = 1
@@ -294,7 +302,7 @@ public final class ServerManager: ObservableObject {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
-              let written = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+            let written = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
         else { return false }
         return Double(info.pbi_start_tvsec) <= written.timeIntervalSince1970 + 5
     }
@@ -362,9 +370,10 @@ public final class ServerManager: ObservableObject {
             for extra in extraList { up[extra.id] = await checkHealth(port: extra.port) }
             let upExtras = up
             await MainActor.run {
-                self.extraStatus = Dictionary(uniqueKeysWithValues: extraList.map {
-                    ($0.id, upExtras[$0.id] == true ? .online : (self.isAlive($0.processName) ? .loading : .offline))
-                })
+                self.extraStatus = Dictionary(
+                    uniqueKeysWithValues: extraList.map {
+                        ($0.id, upExtras[$0.id] == true ? .online : (self.isAlive($0.processName) ? .loading : .offline))
+                    })
                 self.mainStatus = mUp ? .online : (self.isAlive("server") ? .loading : .offline)
                 self.routerStatus = !rOn ? .offline : (rUp ? .online : (self.isAlive("router") ? .loading : .offline))
                 self.embedderStatus = !eOn ? .offline : (eUp ? .online : (self.isAlive("embedder") ? .loading : .offline))
@@ -398,7 +407,8 @@ public final class ServerManager: ObservableObject {
 
     private func rotateLogIfNeeded(_ path: String) {
         if let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-           let size = attrs[.size] as? NSNumber, size.intValue > 2_097_152 {
+            let size = attrs[.size] as? NSNumber, size.intValue > 2_097_152
+        {
             try? FileManager.default.removeItem(atPath: path + ".1")
             try? FileManager.default.moveItem(atPath: path, toPath: path + ".1")
         }
@@ -417,7 +427,9 @@ public final class ServerManager: ObservableObject {
     func python() -> String? {
         let py = expand(pythonPath)
         if FileManager.default.isExecutableFile(atPath: py) { return py }
-        statusMessage = pythonPath == Engine.defaultPython ? "Nothing is set up yet. Open Models and click Set Up."
+        statusMessage =
+            pythonPath == Engine.defaultPython
+            ? "Nothing is set up yet. Open Models and click Set Up."
             : "Python not found at \(py). Check Settings → Runtime."
         return nil
     }
@@ -437,7 +449,9 @@ public final class ServerManager: ObservableObject {
             statusMessage = "The main model is missing. Open Models and set one up."
             return
         }
-        var args = ["-m", serverModule, "--host", bindHost, "--port", mainPort.trimmingCharacters(in: .whitespaces), "--model", expand(mainModel)]
+        var args = [
+            "-m", serverModule, "--host", bindHost, "--port", mainPort.trimmingCharacters(in: .whitespaces), "--model", expand(mainModel),
+        ]
         if serverModule == "mlx_vlm.server" {
             if !mainKVSize.isEmpty { args += ["--max-kv-size", mainKVSize] }
             if !kvBits.isEmpty { args += ["--kv-bits", kvBits] }
@@ -455,7 +469,8 @@ public final class ServerManager: ObservableObject {
             env["APC_DISK_MAX_GB"] = "5"
         }
         if serverModule == "mlx_vlm.server", maxTokens != "auto" || env["MLX_VLM_MAX_TOKENS"] == nil,
-           let limit = mlxMaxTokens(choice: maxTokens, contextSize: mainKVSize) {
+            let limit = mlxMaxTokens(choice: maxTokens, contextSize: mainKVSize)
+        {
             env["MLX_VLM_MAX_TOKENS"] = String(limit)
         }
         if spawnServer(name: "server", python: py, args: args, env: env) {
@@ -475,12 +490,17 @@ public final class ServerManager: ObservableObject {
         guard let py = python() else { return }
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
         guard routerEnabled && routerStatus == .offline else { return }
-        guard !isMissing(routerModel) else { statusMessage = "The router's model is missing. Choose one in Settings → Router, or turn it off."; return }
+        guard !isMissing(routerModel) else {
+            statusMessage = "The router's model is missing. Choose one in Settings → Router, or turn it off."; return
+        }
         // A reranker loaded with --model is loaded a second time by /v1/rerank.
-        let isReranker = serverModule == "mlx_vlm.server"
+        let isReranker =
+            serverModule == "mlx_vlm.server"
             && (expand(routerModel) as NSString).lastPathComponent.lowercased().contains("reranker")
-        var args = ["-m", serverModule, "--host", bindHost, "--port", routerPort.trimmingCharacters(in: .whitespaces),
-                    isReranker ? "--reranker-model" : "--model", expand(routerModel)]
+        var args = [
+            "-m", serverModule, "--host", bindHost, "--port", routerPort.trimmingCharacters(in: .whitespaces),
+            isReranker ? "--reranker-model" : "--model", expand(routerModel),
+        ]
         if serverModule == "mlx_vlm.server" {
             if !routerKVSize.isEmpty { args += ["--max-kv-size", routerKVSize] }
             args += ["--max-num-seqs", "1"]
@@ -504,8 +524,12 @@ public final class ServerManager: ObservableObject {
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
         let emb = expand(embedModel)
         guard embedEnabled && embedderStatus == .offline else { return }
-        guard !isMissing(emb) else { statusMessage = "The embedder's model is missing. Choose one in Settings → Embedder, or turn it off."; return }
-        var args = ["-m", serverModule, "--host", bindHost, "--port", embedPort.trimmingCharacters(in: .whitespaces), "--embedding-model", emb]
+        guard !isMissing(emb) else {
+            statusMessage = "The embedder's model is missing. Choose one in Settings → Embedder, or turn it off."; return
+        }
+        var args = [
+            "-m", serverModule, "--host", bindHost, "--port", embedPort.trimmingCharacters(in: .whitespaces), "--embedding-model", emb,
+        ]
         args += splitFlags(embedExtraFlags)
         if spawnServer(name: "embedder", python: py, args: args, env: ProcessInfo.processInfo.environment) {
             didStartEmbedder = true
@@ -529,10 +553,12 @@ public final class ServerManager: ObservableObject {
             ModelSetup.shared.folder(for: job).map { "\(job.rawValue)=\($0)" }
         }
         guard !models.isEmpty, FileManager.default.isExecutableFile(atPath: py),
-              FileManager.default.fileExists(atPath: script) else { return }
-        _ = spawnServer(name: "jobs", python: py, args: [script, "8084"] + models,
-                        // A cache file written next to the script would break the app's signature.
-                        env: ProcessInfo.processInfo.environment.merging(["PYTHONDONTWRITEBYTECODE": "1"]) { $1 })
+            FileManager.default.fileExists(atPath: script)
+        else { return }
+        _ = spawnServer(
+            name: "jobs", python: py, args: [script, "8084"] + models,
+            // A cache file written next to the script would break the app's signature.
+            env: ProcessInfo.processInfo.environment.merging(["PYTHONDONTWRITEBYTECODE": "1"]) { $1 })
     }
 
     public func startStack() {
@@ -551,7 +577,9 @@ public final class ServerManager: ObservableObject {
         for extra in extras where !onlyIfStartedByApp || startedExtras.contains(extra.id) { stopExtra(extra, sync: sync) }
         if !onlyIfStartedByApp || didStartMain { stopServer(name: "server", sync: sync); didStartMain = false; mainStatus = .offline }
         if !onlyIfStartedByApp || didStartRouter { stopServer(name: "router", sync: sync); didStartRouter = false; routerStatus = .offline }
-        if !onlyIfStartedByApp || didStartEmbedder { stopServer(name: "embedder", sync: sync); didStartEmbedder = false; embedderStatus = .offline }
+        if !onlyIfStartedByApp || didStartEmbedder {
+            stopServer(name: "embedder", sync: sync); didStartEmbedder = false; embedderStatus = .offline
+        }
         statusMessage = "Stopped."
         if !sync {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.refreshStatus() }

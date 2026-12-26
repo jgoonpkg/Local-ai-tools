@@ -37,8 +37,11 @@ def embed_url() -> str:
 # Qwen3 embedders are trained to see this line on queries only, never on stored text.
 QUERY_INSTRUCTION = "Instruct: Given a search query, retrieve relevant passages that answer the query\nQuery:"
 START_HINT = "run ~/local-ai/bin/start-ai, then retry"
-STOPWORDS = frozenset("a an and are be by can do does for from how i in is it my of on or should shouldn "
-                      "t the to what when which why with".split())
+STOPWORDS = frozenset(
+    "a an and are be by can do does for from how i in is it my of on or should shouldn "
+    "t the to what when which why with".split()
+)
+
 
 def get_embedding(text: str):
     req = urllib.request.Request(
@@ -50,12 +53,14 @@ def get_embedding(text: str):
         vec = json.loads(resp.read().decode("utf-8"))["data"][0]["embedding"]
     return struct.pack(f"{len(vec)}f", *vec)
 
+
 def connect():
     conn = sqlite3.connect(DB_PATH)
     conn.enable_load_extension(True)
     sqlite_vec.load(conn)
     conn.enable_load_extension(False)
     return conn
+
 
 class EmbedderError(RuntimeError):
     pass
@@ -68,7 +73,9 @@ def embed(text: str, query: bool = False) -> bytes:
     try:
         return get_embedding(text)
     except urllib.error.HTTPError as exc:
-        raise EmbedderError(f"embedder at {url} returned HTTP {exc.code}; it may still be loading, retry shortly") from exc
+        raise EmbedderError(
+            f"embedder at {url} returned HTTP {exc.code}; it may still be loading, retry shortly"
+        ) from exc
     except (OSError, http.client.HTTPException) as exc:
         raise EmbedderError(f"embedder offline at {url}; {START_HINT}") from exc
     except (ValueError, KeyError, IndexError, TypeError, struct.error) as exc:
@@ -103,8 +110,10 @@ def check_model(conn, blob: bytes) -> None:
         return
     if conn.execute("SELECT 1 FROM documents LIMIT 1").fetchone():
         built = row[0] if row else "an unrecorded model"
-        raise ModelMismatch(f"saved memories were embedded with {built}, not {name}; "
-                            "run ~/local-ai/.venv/bin/python ~/local-ai/app/memory_cli.py reindex")
+        raise ModelMismatch(
+            f"saved memories were embedded with {built}, not {name}; "
+            "run ~/local-ai/.venv/bin/python ~/local-ai/app/memory_cli.py reindex"
+        )
     if _vector_dim(conn) != dim:
         conn.execute("DROP TABLE IF EXISTS vec_items")
         _create_vectors(conn, dim)
@@ -162,8 +171,9 @@ def _word_ranks(rows: list, query: str) -> dict[int, int]:
     try:
         index.execute("CREATE VIRTUAL TABLE f USING fts5(content)")
         index.executemany("INSERT INTO f(rowid, content) VALUES (?, ?)", [(r[0], r[3]) for r in rows])
-        hits = index.execute("SELECT rowid FROM f WHERE f MATCH ? ORDER BY bm25(f)",
-                             (" OR ".join(f'"{w}"' for w in words),)).fetchall()
+        hits = index.execute(
+            "SELECT rowid FROM f WHERE f MATCH ? ORDER BY bm25(f)", (" OR ".join(f'"{w}"' for w in words),)
+        ).fetchall()
     finally:
         index.close()
     return {rowid: rank for rank, (rowid,) in enumerate(hits, start=1)}
@@ -181,8 +191,9 @@ def nearest(conn, blob: bytes, k: int, where: str, params: list, query: str = ""
     words = _word_ranks(rows, query)
     if words:
         # Reciprocal rank fusion of the vector order and the word order.
-        score = {r[0]: 1 / (60 + i) + (1 / (60 + words[r[0]]) if r[0] in words else 0)
-                 for i, r in enumerate(rows, start=1)}
+        score = {
+            r[0]: 1 / (60 + i) + (1 / (60 + words[r[0]]) if r[0] in words else 0) for i, r in enumerate(rows, start=1)
+        }
         rows.sort(key=lambda r: -score[r[0]])
     return rows[:k]
 
@@ -200,7 +211,9 @@ if __name__ == "__main__":
             check_model(conn, blob)
         except ModelMismatch as exc:
             sys.exit(str(exc))
-        cur = conn.execute("INSERT INTO documents(source, category, content) VALUES (?, ?, ?)", (source, category, content))
+        cur = conn.execute(
+            "INSERT INTO documents(source, category, content) VALUES (?, ?, ?)", (source, category, content)
+        )
         conn.execute("INSERT INTO vec_items(rowid, embedding) VALUES (?, ?)", (cur.lastrowid, blob))
         conn.commit()
         print(f"Saved memory #{cur.lastrowid} [{category}]")
@@ -220,10 +233,20 @@ if __name__ == "__main__":
             rows = nearest(conn, blob, k, *scope(category, None, True), query=query)
         except ModelMismatch as exc:
             sys.exit(str(exc))
-        print(json.dumps([{"id": r[0], "source": r[1], "category": r[2], "content": r[3], "distance": round(r[4], 4)} for r in rows], indent=2))
+        print(
+            json.dumps(
+                [
+                    {"id": r[0], "source": r[1], "category": r[2], "content": r[3], "distance": round(r[4], 4)}
+                    for r in rows
+                ],
+                indent=2,
+            )
+        )
     elif cmd == "list":
         limit = int(sys.argv[2]) if len(sys.argv) > 2 else 20
-        rows = conn.execute("SELECT id, source, category, content FROM documents ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        rows = conn.execute(
+            "SELECT id, source, category, content FROM documents ORDER BY id DESC LIMIT ?", (limit,)
+        ).fetchall()
         print(json.dumps([{"id": r[0], "source": r[1], "category": r[2], "content": r[3]} for r in rows], indent=2))
     elif cmd == "reindex":
         try:

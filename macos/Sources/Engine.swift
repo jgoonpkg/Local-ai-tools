@@ -25,9 +25,12 @@ enum Engine {
 
     /// `foreign` is a broken environment that this app didn't make, so it must not be changed.
     static var state: State {
-        state(stamp: try? String(contentsOf: stamp, encoding: .utf8), wanted: try? String(contentsOf: requirements, encoding: .utf8),
-              works: ["python", "hf"].allSatisfy { FileManager.default.isExecutableFile(atPath: folder.appendingPathComponent("bin/\($0)").path) },
-              exists: (try? FileManager.default.attributesOfItem(atPath: folder.path)) != nil)
+        state(
+            stamp: try? String(contentsOf: stamp, encoding: .utf8), wanted: try? String(contentsOf: requirements, encoding: .utf8),
+            works: ["python", "hf"].allSatisfy {
+                FileManager.default.isExecutableFile(atPath: folder.appendingPathComponent("bin/\($0)").path)
+            },
+            exists: (try? FileManager.default.attributesOfItem(atPath: folder.path)) != nil)
     }
 
     static func state(stamp: String?, wanted: String?, works: Bool, exists: Bool) -> State {
@@ -42,14 +45,14 @@ enum Engine {
     }
 
     #if DEBUG
-    static let selfCheck: Void = {
-        assert(state(stamp: nil, wanted: "a", works: true, exists: true) == .ready)  // installed by hand
-        assert(state(stamp: nil, wanted: "a", works: false, exists: true) == .foreign)
-        assert(state(stamp: nil, wanted: "a", works: false, exists: false) == .missing)
-        assert(state(stamp: "", wanted: "a", works: true, exists: true) == .missing)  // interrupted
-        assert(state(stamp: "a", wanted: "a", works: true, exists: true) == .ready)
-        assert(state(stamp: "a", wanted: "b", works: true, exists: true) == .missing)  // newer app
-        assert(state(stamp: "a", wanted: "a", works: false, exists: true) == .missing)
-    }()
+        static let selfCheck: Void = {
+            assert(state(stamp: nil, wanted: "a", works: true, exists: true) == .ready)  // installed by hand
+            assert(state(stamp: nil, wanted: "a", works: false, exists: true) == .foreign)
+            assert(state(stamp: nil, wanted: "a", works: false, exists: false) == .missing)
+            assert(state(stamp: "", wanted: "a", works: true, exists: true) == .missing)  // interrupted
+            assert(state(stamp: "a", wanted: "a", works: true, exists: true) == .ready)
+            assert(state(stamp: "a", wanted: "b", works: true, exists: true) == .missing)  // newer app
+            assert(state(stamp: "a", wanted: "a", works: false, exists: true) == .missing)
+        }()
     #endif
 }

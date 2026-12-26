@@ -6,8 +6,9 @@ from pypdf import PdfReader
 from web_tool import paginate, span_label
 
 
-def read_pdf(path: str, max_chars: int = 6000, start_page: int = 1,
-             end_page: int | None = None, offset: int = 0) -> str:
+def read_pdf(
+    path: str, max_chars: int = 6000, start_page: int = 1, end_page: int | None = None, offset: int = 0
+) -> str:
     p = Path(path).expanduser()
     if not p.is_file():
         raise ValueError(f"File not found: {p}")
@@ -36,8 +37,7 @@ def read_pdf(path: str, max_chars: int = 6000, start_page: int = 1,
     out = "\n\n".join(chunks)
     if not out:
         raise ValueError(
-            f"No extractable text in pages {start_page}-{last} of {p.name} "
-            f"({total_pages} pages; may be scanned images)"
+            f"No extractable text in pages {start_page}-{last} of {p.name} ({total_pages} pages; may be scanned images)"
         )
     chunk, total, next_offset = paginate(out, max_chars, offset)
     header = f"pages {start_page}-{last} of {total_pages}; {span_label(offset, chunk, total, next_offset)}"

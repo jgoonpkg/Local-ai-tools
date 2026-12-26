@@ -22,10 +22,10 @@ final class LongestAnswerTests: XCTestCase {
 
     func testPresetSavedBeforeThisSettingStillLoads() throws {
         let old = """
-        {"mainModel":"m","mainPort":"8080","mainKVSize":"24576","kvBits":"4","thinkingBudget":"1024","apcEnabled":true,
-        "mainExtraFlags":"","routerEnabled":false,"routerModel":"","routerPort":"8081","routerKVSize":"8192","routerExtraFlags":"",
-        "embedEnabled":false,"embedModel":"","embedPort":"8082","embedExtraFlags":"","allowLAN":false}
-        """
+            {"mainModel":"m","mainPort":"8080","mainKVSize":"24576","kvBits":"4","thinkingBudget":"1024","apcEnabled":true,
+            "mainExtraFlags":"","routerEnabled":false,"routerModel":"","routerPort":"8081","routerKVSize":"8192","routerExtraFlags":"",
+            "embedEnabled":false,"embedModel":"","embedPort":"8082","embedExtraFlags":"","allowLAN":false}
+            """
         XCTAssertNil(try JSONDecoder().decode(StackProfile.self, from: Data(old.utf8)).maxTokens)
     }
 }

@@ -6,6 +6,7 @@ import memory_cli
 
 EXPORTS = Path(__file__).resolve().parent.parent / "exports"
 
+
 def load_commits(path: Path):
     raw = path.read_text(encoding="utf-8", errors="replace")
     for record in raw.split("\x1e"):
@@ -17,6 +18,7 @@ def load_commits(path: Path):
             continue
         sha, subject, body = parts[0].strip(), parts[1].strip(), parts[2].strip()
         yield sha, subject, body
+
 
 def main():
     conn = memory_cli.connect()
@@ -42,6 +44,7 @@ def main():
         print(f"{repo}: added {added}")
         total += added
     print(f"done, {total} commits added")
+
 
 if __name__ == "__main__":
     main()

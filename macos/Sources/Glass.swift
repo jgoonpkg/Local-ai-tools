@@ -62,7 +62,9 @@ struct PowerButton: View {
     var body: some View {
         let status = manager.overallStatus
         let off = status == .offline
-        Button { if off { manager.startStack() } else { manager.stopStack() } } label: {
+        Button {
+            if off { manager.startStack() } else { manager.stopStack() }
+        } label: {
             Image(systemName: off ? "power" : "stop.fill")
                 .font(.system(size: 19, weight: .semibold))
                 .contentTransition(.symbolEffect(.replace))
@@ -85,7 +87,8 @@ extension ServerManager {
         case .online: return "Running"
         case .offline: return "Off"
         case .loading:
-            let starting = mainStatus == .loading || (routerEnabled && routerStatus == .loading) || (embedEnabled && embedderStatus == .loading)
+            let starting =
+                mainStatus == .loading || (routerEnabled && routerStatus == .loading) || (embedEnabled && embedderStatus == .loading)
             return starting ? "Starting…" : "Partly on"
         }
     }

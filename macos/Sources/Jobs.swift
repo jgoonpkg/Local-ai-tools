@@ -29,7 +29,8 @@ enum Job: String, CaseIterable, Identifiable {
     var footer: String {
         switch self {
         case .chat:
-            return "Set Up downloads a model, makes it your main model and checks that it answers. Test checks again. Your other models stay on disk. "
+            return
+                "Set Up downloads a model, makes it your main model and checks that it answers. Test checks again. Your other models stay on disk. "
                 + "Apps that ask for a model by its folder, such as OpenCode, need the new path in their settings."
         case .images, .transcribe, .speak, .read:
             return "Other apps on this Mac, such as Pocketknife, can use this while Local AI is open. It uses memory only while it works. "
@@ -48,7 +49,9 @@ struct JobTabs: View {
         HStack(spacing: 2) {
             ForEach(Job.allCases) { job in
                 let selected = job == selection
-                Button { withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { selection = job } } label: {
+                Button {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { selection = job }
+                } label: {
                     VStack(spacing: 5) {
                         Image(systemName: job.icon).font(.system(size: 17, weight: .medium)).frame(height: 20)
                         Text(job.title).font(.caption.weight(.medium)).lineLimit(1)

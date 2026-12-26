@@ -13,11 +13,12 @@ enum Appearance: String, CaseIterable {
 
     /// Set on the whole app, so alerts and Settings follow along too.
     @MainActor func apply() {
-        NSApplication.shared.appearance = switch self {
-        case .system: nil
-        case .light: NSAppearance(named: .aqua)
-        case .dark: NSAppearance(named: .darkAqua)
-        }
+        NSApplication.shared.appearance =
+            switch self {
+            case .system: nil
+            case .light: NSAppearance(named: .aqua)
+            case .dark: NSAppearance(named: .darkAqua)
+            }
     }
 }
 
@@ -91,7 +92,7 @@ struct ThemeBackdrop: View {
         return [
             [0, 0], [drift(0.31, 0), 0], [1, 0],
             [0, drift(0.23, 1)], [drift(0.27, 2), drift(0.37, 3)], [1, drift(0.29, 4)],
-            [0, 1], [drift(0.25, 5), 1], [1, 1]
+            [0, 1], [drift(0.25, 5), 1], [1, 1],
         ]
     }
 }
@@ -113,11 +114,18 @@ struct ThemeSection: View {
     }
 
     private func swatch(_ option: Theme) -> some View {
-        Button { theme = option } label: {
+        Button {
+            theme = option
+        } label: {
             VStack(spacing: 6) {
                 Circle()
-                    .fill(option.palette.map { AnyShapeStyle(LinearGradient(colors: [$0.deep, $0.main, $0.end], startPoint: .topLeading, endPoint: .bottomTrailing)) }
-                        ?? AnyShapeStyle(.background))
+                    .fill(
+                        option.palette.map {
+                            AnyShapeStyle(
+                                LinearGradient(colors: [$0.deep, $0.main, $0.end], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        }
+                            ?? AnyShapeStyle(.background)
+                    )
                     .overlay { Circle().strokeBorder(.separator) }
                     .frame(width: 34, height: 34)
                     .padding(4)

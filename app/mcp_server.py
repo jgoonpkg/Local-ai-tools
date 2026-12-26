@@ -74,9 +74,9 @@ def _check_range(name: str, value: int, low: int, high: int) -> None:
 
 # --- TOOLS ---
 
+
 @tool
-def save_memory(content: str, source: str | None = None, category: str | None = None,
-                id: int | None = None) -> str:
+def save_memory(content: str, source: str | None = None, category: str | None = None, id: int | None = None) -> str:
     """Save one short note, preference or decision to local memory, or replace an existing one by passing its id. An exact duplicate is not saved twice; close matches are reported in "similar". Not for documents (use knowledge-mapper ingest_document)."""
     content = content.strip()
     if not content:
@@ -101,7 +101,8 @@ def save_memory(content: str, source: str | None = None, category: str | None = 
 
         blob = _embed(content)
         similar = [
-            r[0] for r in memory_cli.nearest(conn, blob, 4, *memory_cli.scope(None, None, True))
+            r[0]
+            for r in memory_cli.nearest(conn, blob, 4, *memory_cli.scope(None, None, True))
             if r[0] != id and r[4] <= NEAR_DUPLICATE_DISTANCE
         ][:3]
 
@@ -134,13 +135,16 @@ def search_memory(query: str, k: int = 5, category: str | None = None, source: s
         raise ToolError("query is empty")
     _check_range("k", k, 1, 50)
     with _db() as conn:
-        rows = memory_cli.nearest(conn, _embed(query, query=True), k, *memory_cli.scope(category, source, True), query=query)
+        rows = memory_cli.nearest(
+            conn, _embed(query, query=True), k, *memory_cli.scope(category, source, True), query=query
+        )
     return _compact([{**_record(r), "distance": round(r[4], 3)} for r in rows])
 
 
 @tool
-def list_memories(limit: int = 20, category: str | None = None, source: str | None = None,
-                  before_id: int | None = None) -> str:
+def list_memories(
+    limit: int = 20, category: str | None = None, source: str | None = None, before_id: int | None = None
+) -> str:
     """List saved memories newest first (all categories), without the embedder. Page with before_id; source matches by prefix."""
     _check_range("limit", limit, 1, 100)
     where, params = memory_cli.scope(category, source, False)
@@ -154,8 +158,7 @@ def list_memories(limit: int = 20, category: str | None = None, source: str | No
         ).fetchall()
     more = len(rows) > limit
     rows = rows[:limit]
-    return _compact({"memories": [_record(r) for r in rows],
-                     "next_before_id": rows[-1][0] if more else None})
+    return _compact({"memories": [_record(r) for r in rows], "next_before_id": rows[-1][0] if more else None})
 
 
 @tool
@@ -180,8 +183,9 @@ def fetch_clean_page(url: str, max_chars: int = 6000, offset: int = 0) -> str:
 
 
 @tool
-def read_pdf(path: str, max_chars: int = 6000, start_page: int = 1, end_page: int | None = None,
-             offset: int = 0) -> str:
+def read_pdf(
+    path: str, max_chars: int = 6000, start_page: int = 1, end_page: int | None = None, offset: int = 0
+) -> str:
     """Extract text from a local PDF. The first line gives page count, length and next offset; keep start_page/end_page and pass that offset for more."""
     try:
         return _read_pdf(path, max_chars, start_page, end_page, offset)
@@ -190,6 +194,7 @@ def read_pdf(path: str, max_chars: int = 6000, start_page: int = 1, end_page: in
 
 
 # --- RESOURCES ---
+
 
 @mcp.resource("memory://recent")
 def recent_memories_resource() -> str:

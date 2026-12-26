@@ -136,12 +136,20 @@ def plan_processes(
     if backend == "mlx":
         if cfg["main"].get("enabled", True):
             cmd = [
-                py, MLX_SERVER, "--host", bind_host,
-                "--port", str(cfg["main"]["port"]),
-                "--model", expand(cfg["main"]["model"]),
-                "--max-kv-size", str(ctx),
-                "--thinking-budget", str(cfg.get("thinking_budget", "1024")),
-                "--max-num-seqs", "1",
+                py,
+                MLX_SERVER,
+                "--host",
+                bind_host,
+                "--port",
+                str(cfg["main"]["port"]),
+                "--model",
+                expand(cfg["main"]["model"]),
+                "--max-kv-size",
+                str(ctx),
+                "--thinking-budget",
+                str(cfg.get("thinking_budget", "1024")),
+                "--max-num-seqs",
+                "1",
             ]
             if str(cfg.get("kv_bits", "4")):  # empty keeps the KV cache unquantized (fp16)
                 cmd += ["--kv-bits", str(cfg.get("kv_bits", "4"))]
@@ -151,33 +159,57 @@ def plan_processes(
             if limit and not (str(choice).strip() == "auto" and os.environ.get("MLX_VLM_MAX_TOKENS")):
                 cmd += ["--max-tokens", str(limit)]
             # Qwen's template drops the 4-token empty think block from past turns, so save the cache before it.
-            env = {
-                "APC_ENABLED": "1", "APC_NUM_BLOCKS": "64", "APC_CHECKPOINT_GUARD_TOKENS": "4",
-                "APC_DISK_MAX_GB": "5",  # per model setup; the engine's own default is 20
-            } if cfg.get("apc", True) else {}
+            env = (
+                {
+                    "APC_ENABLED": "1",
+                    "APC_NUM_BLOCKS": "64",
+                    "APC_CHECKPOINT_GUARD_TOKENS": "4",
+                    "APC_DISK_MAX_GB": "5",  # per model setup; the engine's own default is 20
+                }
+                if cfg.get("apc", True)
+                else {}
+            )
             specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd, env))
         if cfg["router"].get("enabled", True):
             cmd = [
-                py, MLX_SERVER, "--host", bind_host,
-                "--port", str(cfg["router"]["port"]),
-                _router_model_flag(cfg["router"]["model"]), expand(cfg["router"]["model"]),
-                "--max-kv-size", str(r_ctx),
-                "--max-num-seqs", "1",
+                py,
+                MLX_SERVER,
+                "--host",
+                bind_host,
+                "--port",
+                str(cfg["router"]["port"]),
+                _router_model_flag(cfg["router"]["model"]),
+                expand(cfg["router"]["model"]),
+                "--max-kv-size",
+                str(r_ctx),
+                "--max-num-seqs",
+                "1",
             ]
             specs.append(ProcessSpec("router", int(cfg["router"]["port"]), cmd))
         if cfg["embedder"].get("enabled", True):
             cmd = [
-                py, MLX_SERVER, "--host", bind_host,
-                "--port", str(cfg["embedder"]["port"]),
-                "--embedding-model", expand(cfg["embedder"]["model"]),
+                py,
+                MLX_SERVER,
+                "--host",
+                bind_host,
+                "--port",
+                str(cfg["embedder"]["port"]),
+                "--embedding-model",
+                expand(cfg["embedder"]["model"]),
             ]
             specs.append(ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd))
         for extra in _usable_extras(cfg):
             cmd = [
-                py, MLX_SERVER, "--host", bind_host,
-                "--port", str(extra["port"]),
-                "--model", expand(extra["model"]),
-                "--max-num-seqs", "1",
+                py,
+                MLX_SERVER,
+                "--host",
+                bind_host,
+                "--port",
+                str(extra["port"]),
+                "--model",
+                expand(extra["model"]),
+                "--max-num-seqs",
+                "1",
             ]
             specs.append(ProcessSpec(f"extra-{int(extra['port'])}", int(extra["port"]), cmd))
         return backend, specs
@@ -185,34 +217,67 @@ def plan_processes(
     if backend == "llama_cpp":
         if cfg["main"].get("enabled", True):
             cmd = [
-                "llama-server", "--host", bind_host,
-                "--port", str(cfg["main"]["port"]),
-                "-m", expand(cfg["main"]["model"]),
-                "-c", str(ctx), "-np", "1", "-ngl", str(ngl),
+                "llama-server",
+                "--host",
+                bind_host,
+                "--port",
+                str(cfg["main"]["port"]),
+                "-m",
+                expand(cfg["main"]["model"]),
+                "-c",
+                str(ctx),
+                "-np",
+                "1",
+                "-ngl",
+                str(ngl),
             ]
             specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd))
         if cfg["router"].get("enabled", True):
             cmd = [
-                "llama-server", "--host", bind_host,
-                "--port", str(cfg["router"]["port"]),
-                "-m", expand(cfg["router"]["model"]),
-                "-c", str(r_ctx), "-np", "1", "-ngl", str(ngl),
+                "llama-server",
+                "--host",
+                bind_host,
+                "--port",
+                str(cfg["router"]["port"]),
+                "-m",
+                expand(cfg["router"]["model"]),
+                "-c",
+                str(r_ctx),
+                "-np",
+                "1",
+                "-ngl",
+                str(ngl),
             ]
             specs.append(ProcessSpec("router", int(cfg["router"]["port"]), cmd))
         if cfg["embedder"].get("enabled", True):
             cmd = [
-                "llama-server", "--host", bind_host,
-                "--port", str(cfg["embedder"]["port"]),
-                "-m", expand(cfg["embedder"]["model"]),
-                "--embeddings", "-np", "1", "-ngl", str(ngl),
+                "llama-server",
+                "--host",
+                bind_host,
+                "--port",
+                str(cfg["embedder"]["port"]),
+                "-m",
+                expand(cfg["embedder"]["model"]),
+                "--embeddings",
+                "-np",
+                "1",
+                "-ngl",
+                str(ngl),
             ]
             specs.append(ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd))
         for extra in _usable_extras(cfg):
             cmd = [
-                "llama-server", "--host", bind_host,
-                "--port", str(extra["port"]),
-                "-m", expand(extra["model"]),
-                "-np", "1", "-ngl", str(ngl),
+                "llama-server",
+                "--host",
+                bind_host,
+                "--port",
+                str(extra["port"]),
+                "-m",
+                expand(extra["model"]),
+                "-np",
+                "1",
+                "-ngl",
+                str(ngl),
             ]
             specs.append(ProcessSpec(f"extra-{int(extra['port'])}", int(extra["port"]), cmd))
         return backend, specs
@@ -277,7 +342,9 @@ def read_ram_summary() -> str:
         except Exception:
             return "RAM: n/a"
     try:
-        tot = int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True, timeout=1).strip()) / 1_073_741_824.0
+        tot = (
+            int(subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True, timeout=1).strip()) / 1_073_741_824.0
+        )
         vm = subprocess.check_output(["vm_stat"], text=True, timeout=1)
         page = 16384
         vals = {}
@@ -289,7 +356,15 @@ def read_ram_summary() -> str:
                 num = v.strip().rstrip(".")
                 if num.isdigit():
                     vals[k.strip()] = int(num)
-        used = (vals.get("Pages active", 0) + vals.get("Pages wired down", 0) + vals.get("Pages occupied by compressor", 0)) * page / 1_073_741_824.0
+        used = (
+            (
+                vals.get("Pages active", 0)
+                + vals.get("Pages wired down", 0)
+                + vals.get("Pages occupied by compressor", 0)
+            )
+            * page
+            / 1_073_741_824.0
+        )
         return f"RAM: {used:.1f} / {tot:.0f} GB"
     except Exception:
         return "RAM: n/a"
@@ -399,6 +474,7 @@ def run_doctor(cfg: dict) -> int:
             ok = False
     try:
         import sqlite3
+
         conn = sqlite3.connect(":memory:")
         has_ext = hasattr(conn, "enable_load_extension")
         conn.close()
@@ -465,7 +541,9 @@ def write_opencode_config(cfg: dict, path: Path | None = None) -> Path:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Cross-platform Local AI stack manager")
-    ap.add_argument("action", choices=["start", "stop", "restart", "status", "doctor", "opencode"], nargs="?", default="status")
+    ap.add_argument(
+        "action", choices=["start", "stop", "restart", "status", "doctor", "opencode"], nargs="?", default="status"
+    )
     ap.add_argument("--dry-run", action="store_true", help="Print planned commands without launching")
     ap.add_argument("--config", type=Path, default=DEFAULT_CONFIG_PATH)
     args = ap.parse_args()
@@ -490,7 +568,9 @@ def main() -> int:
     if args.dry_run:
         print(f"Backend: {backend}")
         if backend == "external":
-            print(f"External URL: {cfg['external']['url']} (set OLLAMA_CONTEXT_LENGTH={cfg['external']['ollama_context_length']})")
+            print(
+                f"External URL: {cfg['external']['url']} (set OLLAMA_CONTEXT_LENGTH={cfg['external']['ollama_context_length']})"
+            )
         for s in specs:
             print(f"[{s.name} :{s.port}] env={s.env} cmd={' '.join(s.cmd)}")
         return 0

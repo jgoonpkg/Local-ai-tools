@@ -63,7 +63,8 @@ extension ServerManager {
     }
 
     func applySaved(_ preset: Preset) {
-        let wasRunning = mainStatus != .offline || routerStatus != .offline || embedderStatus != .offline
+        let wasRunning =
+            mainStatus != .offline || routerStatus != .offline || embedderStatus != .offline
             || extraStatus.values.contains { $0 != .offline }
         // Stop first, while ports and names still describe the running servers, and wait for them to exit.
         if wasRunning { stopStack(wait: true) }

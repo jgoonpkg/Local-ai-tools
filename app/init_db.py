@@ -9,8 +9,10 @@ import memory_cli
 
 DB_PATH = Path.home() / "local-ai" / "vectordb" / "memory.db"
 
+
 def serialize_f32(vector: list[float]) -> bytes:
     return struct.pack(f"{len(vector)}f", *vector)
+
 
 def embedding_dim() -> int:
     """Vector size of the configured embedder; 384 (bge-small) if its config can't be read."""
@@ -51,24 +53,25 @@ def main():
     # Test insert & vector search with a temporary dummy row, then roll back
     cur = conn.execute(
         "INSERT INTO documents (source, category, content) VALUES (?, ?, ?)",
-        ("test.txt", "general", "Sample verification text")
+        ("test.txt", "general", "Sample verification text"),
     )
     row_id = cur.lastrowid
-    conn.execute(
-        "INSERT INTO vec_items (rowid, embedding) VALUES (?, ?)",
-        (row_id, serialize_f32(dummy_vec))
-    )
+    conn.execute("INSERT INTO vec_items (rowid, embedding) VALUES (?, ?)", (row_id, serialize_f32(dummy_vec)))
 
-    hit = conn.execute("""
+    hit = conn.execute(
+        """
         SELECT d.source, d.category, v.distance
         FROM vec_items v
         JOIN documents d ON d.id = v.rowid
         WHERE v.embedding MATCH ? AND k = 1
-    """, (serialize_f32(dummy_vec),)).fetchone()
+    """,
+        (serialize_f32(dummy_vec),),
+    ).fetchone()
 
     conn.rollback()
     conn.close()
     print(f"Database verified at {DB_PATH} | Test query hit: {hit}")
+
 
 if __name__ == "__main__":
     main()

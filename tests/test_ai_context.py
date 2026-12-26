@@ -12,8 +12,13 @@ class AiContextTests(unittest.TestCase):
             config = Path(home) / ".config" / "opencode"
             config.mkdir(parents=True)
             (config / "opencode.jsonc").write_text('{"apiKey": "sk-fake-secret"}\n')
-            out = subprocess.run(["bash", str(SCRIPT)], env={"HOME": home, "PATH": "/usr/bin:/bin"},
-                                 capture_output=True, text=True, timeout=60).stdout
+            out = subprocess.run(
+                ["bash", str(SCRIPT)],
+                env={"HOME": home, "PATH": "/usr/bin:/bin"},
+                capture_output=True,
+                text=True,
+                timeout=60,
+            ).stdout
         self.assertIn("RECENT SERVER LOGS", out)
         self.assertNotIn("sk-fake-secret", out)
 
