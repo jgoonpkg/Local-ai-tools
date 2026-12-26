@@ -451,6 +451,8 @@ public final class ServerManager: ObservableObject {
             env["APC_NUM_BLOCKS"] = "64"
             // Qwen's template drops the 4-token empty think block from past turns, so save the cache before it.
             env["APC_CHECKPOINT_GUARD_TOKENS"] = "4"
+            // Per model setup; the engine's own default is 20.
+            env["APC_DISK_MAX_GB"] = "5"
         }
         if serverModule == "mlx_vlm.server", maxTokens != "auto" || env["MLX_VLM_MAX_TOKENS"] == nil,
            let limit = mlxMaxTokens(choice: maxTokens, contextSize: mainKVSize) {
