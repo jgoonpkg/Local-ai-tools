@@ -153,6 +153,7 @@ def plan_processes(
             # Qwen's template drops the 4-token empty think block from past turns, so save the cache before it.
             env = {
                 "APC_ENABLED": "1", "APC_NUM_BLOCKS": "64", "APC_CHECKPOINT_GUARD_TOKENS": "4",
+                "APC_DISK_MAX_GB": "5",  # per model setup; the engine's own default is 20
             } if cfg.get("apc", True) else {}
             specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd, env))
         if cfg["router"].get("enabled", True):
