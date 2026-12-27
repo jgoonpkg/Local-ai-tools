@@ -4,6 +4,9 @@ import SwiftUI
 enum Job: String, CaseIterable, Identifiable {
     case chat, images, transcribe, speak, read
 
+    /// The ones that share the helper on port 8084.
+    static let helpers = allCases.filter { $0 != .chat }
+
     var id: String { rawValue }
 
     var title: String {
@@ -26,6 +29,15 @@ enum Job: String, CaseIterable, Identifiable {
         }
     }
 
+    var path: String {
+        switch self {
+        case .chat, .read: return "/v1/chat/completions"
+        case .images: return "/v1/images/generations"
+        case .transcribe: return "/v1/audio/transcriptions"
+        case .speak: return "/v1/audio/speech"
+        }
+    }
+
     var footer: String {
         switch self {
         case .chat:
@@ -35,6 +47,28 @@ enum Job: String, CaseIterable, Identifiable {
         case .images, .transcribe, .speak, .read:
             return "Other apps on this Mac, such as Pocketknife, can use this while Local AI is open. It uses memory only while it works. "
                 + "Test runs a tiny job to check that it works."
+        }
+    }
+}
+
+/// What the helper reports for one model. `starting` is only used here, until it answers.
+enum JobStatus: String {
+    case stopped, starting, ready, loaded
+
+    var title: String {
+        switch self {
+        case .stopped: return ServerStatus.offline.rawValue
+        case .starting: return ServerStatus.loading.rawValue
+        case .ready: return "Ready"
+        case .loaded: return "In memory"
+        }
+    }
+
+    var server: ServerStatus {
+        switch self {
+        case .stopped: return .offline
+        case .starting: return .loading
+        case .ready, .loaded: return .online
         }
     }
 }

@@ -97,7 +97,12 @@ class JobsServerTest(unittest.IsolatedAsyncioTestCase):
     def test_unknown_kind_is_a_usage_error(self) -> None:
         with self.assertRaises(ValueError):
             jobs_server.parse_args(["8084", "video=/models/x"])
-        self.assertEqual(jobs_server.parse_args(["8084", "speak=/models/x"]), (8084, {"speak": Path("/models/x")}))
+        self.assertEqual(
+            jobs_server.parse_args(["8084", "speak=/models/x"]), (8084, {"speak": Path("/models/x")}, set())
+        )
+        self.assertEqual(jobs_server.parse_args(["8084", "speak=/x", "off=speak,read"])[2], {"speak", "read"})
+        with self.assertRaises(ValueError):
+            jobs_server.parse_args(["8084", "off=video"])
 
     async def test_draws_reuses_then_frees_the_model(self) -> None:
         reply = await self.draw("a cat", size="64x64", output_path="/tmp/x", response_format="path")
@@ -290,6 +295,54 @@ class JobsServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.started()), 2)
         self.assertFalse(alive(first))
         self.assertTrue(alive(self.started()[1]))
+
+    async def switch(self, client: httpx.AsyncClient, kind: str, enabled: object) -> httpx.Response:
+        return await client.post(f"/v1/models/{kind}", json={"enabled": enabled})
+
+    async def states(self, client: httpx.AsyncClient) -> dict[str, str]:
+        return (await client.get("/health")).json()["models"]
+
+    async def test_stopping_one_model_leaves_the_others(self) -> None:
+        client = await self.open(ALL_MODELS)
+        say = {"model": "kokoro", "input": "Hi", "voice": "ryan"}
+        await client.post("/v1/audio/speech", json=say)
+        self.assertEqual((await self.states(client))["speak"], "loaded")
+        self.assertEqual((await self.switch(client, "read", False)).json(), {"state": "stopped"})
+        self.assertTrue(alive(self.started()[0]))  # another kind's model stays in memory
+        await self.switch(client, "speak", False)
+        self.assertFalse(alive(self.started()[0]))
+        reply = await client.post("/v1/audio/speech", json=say)
+        self.assertEqual(reply.status_code, 503)
+        self.assertIn("Speak model is stopped", reply.json()["error"]["message"])
+        listed = [m["kind"] for m in (await client.get("/v1/models")).json()["data"]]
+        self.assertEqual(listed, ["images", "transcribe"])
+        self.assertEqual((await self.switch(client, "speak", True)).json(), {"state": "ready"})
+        self.assertEqual(len(self.started()), 1)  # starting loads nothing until an app asks
+        self.assertEqual((await client.post("/v1/audio/speech", json=say)).status_code, 200)
+
+    async def test_stopping_ends_running_and_waiting_jobs_of_that_kind_only(self) -> None:
+        client = await self.open(ALL_MODELS)
+        slow = {"model": "flux", "prompt": "slow"}
+        drawing = [asyncio.create_task(client.post("/v1/images/generations", json=slow)) for _ in range(2)]
+        while not self.upstream():
+            await asyncio.sleep(0.05)
+        speaking = asyncio.create_task(
+            client.post("/v1/audio/speech", json={"model": "kokoro", "input": "Hi", "voice": "ryan"})
+        )
+        await asyncio.sleep(0.1)
+        await asyncio.wait_for(self.switch(client, "images", False), 5)
+        self.assertEqual([(await job).status_code for job in drawing], [503, 503])
+        self.assertEqual((await speaking).status_code, 200)
+        self.assertFalse(alive(self.started()[0]))
+
+    async def test_switch_refuses_bad_input_and_browsers(self) -> None:
+        self.assertEqual((await self.switch(self.client, "read", False)).status_code, 404)
+        self.assertEqual((await self.switch(self.client, "images", "no")).status_code, 400)
+        browser = await self.client.post(
+            "/v1/models/images", json={"enabled": False}, headers={"Origin": "https://example.com"}
+        )
+        self.assertEqual(browser.status_code, 403)
+        self.assertEqual(await self.states(self.client), {"images": "ready"})
 
     async def test_oversize_body_is_refused_without_a_content_length(self) -> None:
         client = await self.open(ALL_MODELS, max_body=1000)

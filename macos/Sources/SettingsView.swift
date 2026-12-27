@@ -517,64 +517,64 @@ private struct LogsView: View {
     }
 
     private func filterBar(_ visible: [LogLine]) -> some View {
-        HStack(spacing: 8) {
+        // Two rows, because one is wider than the smallest window.
+        VStack(spacing: 0) {
             Picker("Log", selection: $manager.selectedLogTab) {
                 Text("Server").tag("server")
                 Text("Router").tag("router")
                 Text("Embedder").tag("embedder")
+                Text("Jobs").tag("jobs")
             }
+            .help("Jobs is for the Images, Transcribe, Speak and Read models")
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-
-            Divider()
-                .frame(height: 16)
-                .padding(.horizontal, 3)
-
-            ForEach(LogSeverity.allCases, id: \.self) { severity in
-                Toggle(
-                    severity.rawValue,
-                    isOn: Binding(
-                        get: { shown.contains(severity) },
-                        set: { if $0 { shown.insert(severity) } else { shown.remove(severity) } }
+            HStack(spacing: 8) {
+                ForEach(LogSeverity.allCases, id: \.self) { severity in
+                    Toggle(
+                        severity.rawValue,
+                        isOn: Binding(
+                            get: { shown.contains(severity) },
+                            set: { if $0 { shown.insert(severity) } else { shown.remove(severity) } }
+                        )
                     )
-                )
-                .toggleStyle(.button)
-                .tint(severity.color)
+                    .toggleStyle(.button)
+                    .tint(severity.color)
+                    .fixedSize()
+                }
+
+                Toggle("Hide /health", systemImage: "heart.slash", isOn: $hideHealth)
+                    .toggleStyle(.button)
+                    .help("Hide GET /health lines")
+
+                Spacer()
+
+                Toggle("Live Tail", systemImage: "arrow.down.to.line", isOn: $liveTail)
+                    .toggleStyle(.button)
+                    .tint(liveTail ? Color.accentColor : nil)
+                    .foregroundStyle(liveTail ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .help("Scroll up to pause; turn on to jump to the newest line")
+                CopyButton(title: "Copy All", text: { visible.map(\.text).joined(separator: "\n") })
+                    .help("Copy the lines shown")
+                    .disabled(visible.isEmpty)
+                Menu("More", systemImage: "ellipsis") {
+                    Button("Clear Log") {
+                        manager.clearCurrentLog()
+                        lines = []
+                    }
+                    Button("Open Logs in Finder") { manager.openLogsInFinder() }
+                }
+                .menuIndicator(.hidden)
                 .fixedSize()
             }
-
-            Toggle("Hide /health", systemImage: "heart.slash", isOn: $hideHealth)
-                .toggleStyle(.button)
-                .help("Hide GET /health lines")
-
-            Spacer()
-
-            Toggle("Live Tail", systemImage: "arrow.down.to.line", isOn: $liveTail)
-                .toggleStyle(.button)
-                .tint(liveTail ? Color.accentColor : nil)
-                .foregroundStyle(liveTail ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                .help("Scroll up to pause; turn on to jump to the newest line")
-            CopyButton(title: "Copy All", text: { visible.map(\.text).joined(separator: "\n") })
-                .help("Copy the lines shown")
-                .disabled(visible.isEmpty)
-            Menu("More", systemImage: "ellipsis") {
-                Button("Clear Log") {
-                    manager.clearCurrentLog()
-                    lines = []
-                }
-                Button("Open Logs in Finder") { manager.openLogsInFinder() }
-            }
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .labelStyle(.iconOnly)
+            .controlSize(.small)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
         }
-        .labelStyle(.iconOnly)
-        .controlSize(.small)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .glassEffect(.regular, in: .capsule)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
     }
 
     private func statusBar(_ count: Int) -> some View {

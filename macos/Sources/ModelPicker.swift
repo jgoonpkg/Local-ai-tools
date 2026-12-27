@@ -185,7 +185,7 @@ final class ModelSetup: ObservableObject {
                 try await use(folder, model)
             } else {
                 message = "\(model.name) is ready."
-                if model.job != .chat { manager.startJobs() }
+                manager.startJob(model.job)
             }
         } catch {
             message = cancelled ? "Download stopped. Set up again to continue where it left off." : error.localizedDescription
@@ -260,27 +260,23 @@ final class ModelSetup: ObservableObject {
 
     @MainActor private func testJob(_ job: Job, name: String) async throws {
         let log = "Details: \(manager.expand(manager.logsDir))/jobs.log"
-        if !manager.isAlive("jobs") { manager.startJobs() }
+        manager.startJob(job)
         let deadline = Date().addingTimeInterval(20)
-        while await !manager.checkHealth(port: "8084") {
+        while await ![.ready, .loaded].contains(manager.reportedJobs()[job]) {
             guard Date() < deadline, !manager.isQuitting else { throw SetupError("its helper didn't start. \(log)") }
             try await Task.sleep(for: .milliseconds(300))
         }
         let words = "This is a test."
-        let path: String
         let body: Data
         var type = "application/json"
         switch job {
         case .chat: return
         case .images:
-            path = "images/generations"
             body = try JSONSerialization.data(
                 withJSONObject: ["model": name, "prompt": "a red circle", "size": "256x256", "steps": 1] as [String: Any])
         case .speak:
-            path = "audio/speech"
             body = try JSONSerialization.data(withJSONObject: ["model": name, "input": words, "voice": "ryan"])
         case .transcribe:
-            path = "audio/transcriptions"
             let boundary = UUID().uuidString
             type = "multipart/form-data; boundary=\(boundary)"
             body =
@@ -288,7 +284,6 @@ final class ModelSetup: ObservableObject {
                 + Data("Content-Disposition: form-data; name=\"file\"; filename=\"test.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8)
                 + (try await Self.spoken(words)) + Data("\r\n--\(boundary)--\r\n".utf8)
         case .read:
-            path = "chat/completions"
             let image = NSImage(size: NSSize(width: 480, height: 120), flipped: false) { frame in
                 NSColor.white.setFill()
                 frame.fill()
@@ -302,7 +297,7 @@ final class ModelSetup: ObservableObject {
             body = try JSONSerialization.data(
                 withJSONObject: ["model": name, "messages": [["role": "user", "content": [page]]]] as [String: Any])
         }
-        guard let url = URL(string: "http://127.0.0.1:8084/v1/\(path)") else { return }
+        guard let url = URL(string: "http://127.0.0.1:\(manager.jobsPort)\(job.path)") else { return }
         var request = URLRequest(url: url, timeoutInterval: 300)
         request.httpMethod = "POST"
         request.setValue(type, forHTTPHeaderField: "Content-Type")
