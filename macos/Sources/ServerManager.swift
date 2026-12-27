@@ -533,6 +533,8 @@ public final class ServerManager: ObservableObject {
             env["APC_CHECKPOINT_GUARD_TOKENS"] = "4"
             // Per model setup; the engine's own default is 20.
             env["APC_DISK_MAX_GB"] = "5"
+            // Half as many in-between saves as the engine's 2048: less written to disk, just as fast.
+            env["APC_CHECKPOINT_INTERVAL_TOKENS"] = "4096"
         }
         if serverModule == "mlx_vlm.server", maxTokens != "auto" || env["MLX_VLM_MAX_TOKENS"] == nil,
             let limit = mlxMaxTokens(choice: maxTokens, contextSize: mainKVSize)
