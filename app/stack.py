@@ -165,6 +165,8 @@ def plan_processes(
                     "APC_NUM_BLOCKS": "64",
                     "APC_CHECKPOINT_GUARD_TOKENS": "4",
                     "APC_DISK_MAX_GB": "5",  # per model setup; the engine's own default is 20
+                    # Half as many in-between saves as the engine's 2048: less written to disk, just as fast.
+                    "APC_CHECKPOINT_INTERVAL_TOKENS": "4096",
                 }
                 if cfg.get("apc", True)
                 else {}

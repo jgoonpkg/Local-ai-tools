@@ -42,6 +42,7 @@ class TestStackCLI(unittest.TestCase):
         _, specs = stack.plan_processes("Darwin", "arm64", cfg, python_exe="/py")
         self.assertEqual(specs[0].env["APC_CHECKPOINT_GUARD_TOKENS"], "4")
         self.assertEqual(specs[0].env["APC_DISK_MAX_GB"], "5")
+        self.assertEqual(specs[0].env["APC_CHECKPOINT_INTERVAL_TOKENS"], "4096")
         cfg["apc"] = False
         _, specs = stack.plan_processes("Darwin", "arm64", cfg, python_exe="/py")
         self.assertFalse(specs[0].env)
