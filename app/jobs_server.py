@@ -3,11 +3,15 @@
 This holds no model itself. A job starts app/mlx_server.py for its model. That process is stopped after a minute without
 work, when the app that asked goes away, or when the next job needs a different model, so the memory is free between jobs.
 
-Usage: jobs_server.py PORT [images=PATH] [transcribe=PATH] [speak=PATH] [read=PATH]
+Each model can be switched off and on while this runs: POST {"enabled": false} to /v1/models/KIND. "off" lists the
+ones that start switched off.
+
+Usage: jobs_server.py PORT [images=PATH] [transcribe=PATH] [speak=PATH] [read=PATH] [off=KIND,KIND]
 """
 
 import asyncio
 import contextlib
+import logging
 import os
 import socket
 import sys
@@ -27,7 +31,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 KINDS = {"images": "Images", "transcribe": "Transcribe", "speak": "Speak", "read": "Read"}
-USAGE = "Usage: jobs_server.py PORT [images=PATH] [transcribe=PATH] [speak=PATH] [read=PATH]"
+USAGE = "Usage: jobs_server.py PORT [images=PATH] [transcribe=PATH] [speak=PATH] [read=PATH] [off=KIND,KIND]"
 # Only these fields are passed on: the model server also accepts file paths to write to.
 IMAGE_FIELDS = ("prompt", "size", "steps", "seed")
 SPEECH_VOICES = ("ryan", "aiden", "serena", "vivian")
@@ -162,18 +166,25 @@ class BodyLimit:
         await self.app(scope, receive_again, send)
 
 
-def parse_args(argv: Sequence[str]) -> tuple[int, dict[str, Path]]:
+def parse_args(argv: Sequence[str]) -> tuple[int, dict[str, Path], set[str]]:
     port = int(argv[0])
-    models = {kind: Path(path) for kind, path in (item.split("=", 1) for item in argv[1:])}
-    if not set(models) <= KINDS.keys():
+    options = dict(item.split("=", 1) for item in argv[1:])
+    off = set(filter(None, options.pop("off", "").split(",")))
+    if not options.keys() | off <= KINDS.keys():
         raise ValueError(USAGE)
-    return port, models
+    return port, {kind: Path(path) for kind, path in options.items()}, off
 
 
 def build(
-    models: dict[str, Path], command: Sequence[str], idle: float = IDLE_SECONDS, max_body: int = MAX_BODY
+    models: dict[str, Path],
+    command: Sequence[str],
+    idle: float = IDLE_SECONDS,
+    max_body: int = MAX_BODY,
+    off: set[str] | None = None,
 ) -> Starlette:
     engine = Engine(command, idle)
+    disabled = set(off or ())
+    running: dict[asyncio.Task[httpx.Response], str] = {}  # every job, waiting ones too, and its kind
 
     def problem(status: int, text: str) -> Response:
         return JSONResponse({"error": {"message": text}}, status)
@@ -186,16 +197,23 @@ def build(
                 f'No {kind} model called "{requested}" is set up. Open Local AI, '
                 f"choose Models, then {KINDS[kind]}, and use the folder name it shows.",
             )
-        return path
+        return stopped(kind) if kind in disabled else path
 
-    async def finish(request: Request, work: Any, media_type: str) -> Response:
+    def stopped(kind: str) -> Response:
+        return problem(503, f"The {KINDS[kind]} model is stopped. Start it from Local AI in the menu bar.")
+
+    async def finish(request: Request, kind: str, work: Any, media_type: str) -> Response:
         job = asyncio.create_task(work)
+        running[job] = kind
+        job.add_done_callback(running.pop)
         while not job.done():
             await asyncio.wait({job}, timeout=0.5)
             if not job.done() and await request.is_disconnected():
                 job.cancel()
                 await asyncio.wait({job})
                 return Response(status_code=499)
+        if job.cancelled():
+            return stopped(kind)
         try:
             reply = job.result()
         except EngineError as error:
@@ -215,14 +233,45 @@ def build(
         except ValueError:
             return None
 
+    def state(kind: str) -> str:
+        if kind in disabled:
+            return "stopped"
+        return "loaded" if engine.process and engine.kind == kind else "ready"
+
     async def health(_: Request) -> Response:
-        return JSONResponse({"status": "healthy"})
+        return JSONResponse({"status": "healthy", "models": {kind: state(kind) for kind in models}})
+
+    async def switch(request: Request) -> Response:
+        kind = request.path_params["kind"]
+        if kind not in models:
+            return problem(404, f"No {kind} model is set up.")
+        body = await json_body(request)
+        enabled = body.get("enabled") if isinstance(body, dict) else None
+        if not isinstance(enabled, bool):
+            return problem(400, 'Send {"enabled": true} or {"enabled": false}.')
+        if enabled:
+            disabled.discard(kind)
+        else:
+            disabled.add(kind)
+            jobs = {job for job, its_kind in running.items() if its_kind == kind}
+            for job in jobs:
+                job.cancel()
+            if jobs:
+                await asyncio.wait(jobs)
+            # While the lock is held, this model is already being stopped: by the idle timer or by another kind's job.
+            if engine.kind == kind and not engine.lock.locked():
+                await engine.stop()
+        return JSONResponse({"state": state(kind)})
 
     async def list_models(_: Request) -> Response:
         return JSONResponse(
             {
                 "object": "list",
-                "data": [{"id": path.name, "object": "model", "kind": kind} for kind, path in models.items()],
+                "data": [
+                    {"id": path.name, "object": "model", "kind": kind}
+                    for kind, path in models.items()
+                    if kind not in disabled
+                ],
             }
         )
 
@@ -238,7 +287,9 @@ def build(
             "model": str(path),
             "response_format": "b64_json",
         }
-        return await finish(request, engine.run("images", "/v1/images/generations", json=fields), "application/json")
+        return await finish(
+            request, "images", engine.run("images", "/v1/images/generations", json=fields), "application/json"
+        )
 
     async def transcribe(request: Request) -> Response:
         try:
@@ -250,13 +301,14 @@ def build(
         upload = form.get("file")
         if not isinstance(upload, UploadFile):
             return problem(400, 'Send a WAV file (16 kHz, mono) in a "file" field.')
-        path = setup_check("transcribe", form.get("model"))
-        if isinstance(path, Response):
-            return path
         audio = await upload.read()
         await form.close()
+        path = setup_check("transcribe", form.get("model"))  # after the last wait, so a stop can't slip in between
+        if isinstance(path, Response):
+            return path
         return await finish(
             request,
+            "transcribe",
             engine.run(
                 "transcribe",
                 "/v1/audio/transcriptions",
@@ -281,6 +333,7 @@ def build(
         request_body = {"model": str(path), "input": text, "voice": voice.lower(), **SPEECH_SETTINGS}
         return await finish(
             request,
+            "speak",
             engine.run("speak", "/v1/audio/speech", retry_over=SPEECH_STUCK_BYTES, json=request_body),
             "audio/wav",
         )
@@ -324,7 +377,9 @@ def build(
                 }
             ],
         }
-        return await finish(request, engine.run("read", "/v1/chat/completions", json=request_body), "application/json")
+        return await finish(
+            request, "read", engine.run("read", "/v1/chat/completions", json=request_body), "application/json"
+        )
 
     @contextlib.asynccontextmanager
     async def lifespan(_: Starlette) -> AsyncIterator[None]:
@@ -337,6 +392,7 @@ def build(
         routes=[
             Route("/health", health),
             Route("/v1/models", list_models),
+            Route("/v1/models/{kind}", switch, methods=["POST"]),
             Route("/v1/images/generations", images, methods=["POST"]),
             Route("/v1/audio/transcriptions", transcribe, methods=["POST"]),
             Route("/v1/audio/speech", speech, methods=["POST"]),
@@ -347,12 +403,14 @@ def build(
 
 def main() -> None:
     try:
-        port, models = parse_args(sys.argv[1:])
+        port, models, off = parse_args(sys.argv[1:])
     except (IndexError, ValueError):
         sys.exit(USAGE)
     command = [sys.executable, str(Path(__file__).with_name("mlx_server.py"))]
+    # The app asks for the status every few seconds, which would bury everything else in the log.
+    logging.getLogger("uvicorn.access").addFilter(lambda record: "GET /health " not in record.getMessage())
     # Without a limit, stopping waits for a running picture, and being killed for that would leave the model behind.
-    uvicorn.run(build(models, command), host="127.0.0.1", port=port, timeout_graceful_shutdown=1)
+    uvicorn.run(build(models, command, off=off), host="127.0.0.1", port=port, timeout_graceful_shutdown=1)
 
 
 if __name__ == "__main__":

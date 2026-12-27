@@ -192,6 +192,7 @@ public final class ServerManager: ObservableObject {
     @Published public var mainStatus: ServerStatus = .offline
     @Published public var routerStatus: ServerStatus = .offline
     @Published public var embedderStatus: ServerStatus = .offline
+    @Published private(set) var jobStatus: [Job: JobStatus] = [:]  // absent means the helper isn't running
     @Published public var statusMessage: String = ""
     @Published public var memorySummary: String = ""
     @Published public var selectedLogTab: String = "server"
@@ -201,6 +202,15 @@ public final class ServerManager: ObservableObject {
     public var didStartRouter: Bool = false
     public var didStartEmbedder: Bool = false
     private var pollTimer: Timer?
+
+    var jobsPort = "8084"
+    /// Models stopped from the menu bar. Not saved, so reopening the app makes them all available again.
+    private var stoppedJobs: Set<Job> = []
+    private var servedJobs: [Job: String] = [:]  // the folders the running helper was started with
+    var findJobs: () -> [Job: String] = {
+        ModelSetup.shared.rescan()
+        return Dictionary(uniqueKeysWithValues: Job.helpers.compactMap { job in ModelSetup.shared.folder(for: job).map { (job, $0) } })
+    }
 
     public var bindHost: String { allowLAN ? "0.0.0.0" : "127.0.0.1" }
 
@@ -227,10 +237,10 @@ public final class ServerManager: ObservableObject {
         pollTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             self?.refreshStatus()
         }
-        if autoStartOnLaunch {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.startStack()
-            }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            startJobs()  // it loads no model until an app asks, so it doesn't wait for auto-start
+            if autoStartOnLaunch { startStack() }
         }
     }
 
@@ -410,6 +420,7 @@ public final class ServerManager: ObservableObject {
     }
 
     public func refreshStatus() {
+        refreshJobs()
         let mPort = mainPort
         let rPort = routerPort
         let rOn = routerEnabled
@@ -603,20 +614,86 @@ public final class ServerManager: ObservableObject {
 
     /// Lets other apps use the set-up picture, voice, transcription and reading models on port 8084. It holds no model until one of them is asked for.
     func startJobs() {
-        ModelSetup.shared.rescan()
         let py = expand(pythonPath)
         let script = Engine.script("jobs_server.py")
         stopServer(name: "jobs", sync: true)
-        let models = Job.allCases.filter { $0 != .chat }.compactMap { job in
-            ModelSetup.shared.folder(for: job).map { "\(job.rawValue)=\($0)" }
-        }
-        guard !models.isEmpty, FileManager.default.isExecutableFile(atPath: py),
+        servedJobs = [:]
+        jobStatus = [:]
+        let models = findJobs()
+        guard !stoppedJobs.isSuperset(of: models.keys), FileManager.default.isExecutableFile(atPath: py),
             FileManager.default.fileExists(atPath: script)
         else { return }
-        _ = spawnServer(
-            name: "jobs", python: py, args: [script, "8084"] + models,
-            // A cache file written next to the script would break the app's signature.
-            env: ProcessInfo.processInfo.environment.merging(["PYTHONDONTWRITEBYTECODE": "1"]) { $1 })
+        try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
+        let jobs = Job.helpers.filter { models[$0] != nil }
+        let off = jobs.filter(stoppedJobs.contains).map(\.rawValue).joined(separator: ",")
+        guard
+            spawnServer(
+                name: "jobs", python: py,
+                args: [script, jobsPort] + jobs.map { "\($0.rawValue)=\(models[$0] ?? "")" } + (off.isEmpty ? [] : ["off=\(off)"]),
+                // A cache file written next to the script would break the app's signature.
+                env: ProcessInfo.processInfo.environment.merging(["PYTHONDONTWRITEBYTECODE": "1"]) { $1 })
+        else { return }
+        servedJobs = models
+        for job in jobs { jobStatus[job] = stoppedJobs.contains(job) ? .stopped : .starting }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.refreshJobs() }
+    }
+
+    /// Lets other apps use this model again. A running helper is kept, so another model's work isn't cut off.
+    func startJob(_ job: Job) {
+        guard python() != nil else { return }
+        stoppedJobs.remove(job)
+        statusMessage = ""  // "Stopped." would no longer be true
+        if isAlive("jobs"), let folder = servedJobs[job], folder == findJobs()[job] { refreshJobs() } else { startJobs() }
+    }
+
+    func stopJob(_ job: Job) {
+        stoppedJobs.insert(job)
+        if jobStatus[job] != nil { jobStatus[job] = .stopped }
+        refreshJobs()
+    }
+
+    /// Shows what the helper reports, and tells it about any model that was stopped or started here since.
+    private func refreshJobs() {
+        guard isAlive("jobs") else {
+            if !jobStatus.isEmpty { jobStatus = [:] }
+            return
+        }
+        Task { @MainActor in
+            let reported = await reportedJobs()
+            var latest: [Job: JobStatus] = [:]
+            var changed: [Job] = []
+            for job in servedJobs.keys {
+                let state = reported[job] ?? .starting
+                let stopped = stoppedJobs.contains(job)
+                if reported[job] != nil, (state == .stopped) != stopped { changed.append(job) }
+                latest[job] = stopped ? .stopped : state == .stopped ? .starting : state
+            }
+            if jobStatus != latest { jobStatus = latest }
+            for job in changed { await switchJob(job, on: !stoppedJobs.contains(job)) }
+        }
+    }
+
+    func reportedJobs() async -> [Job: JobStatus] {
+        guard let url = URL(string: "http://127.0.0.1:\(jobsPort)/health"),
+            let (data, _) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 1.2)),
+            let models = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["models"] as? [String: String]
+        else { return [:] }
+        return Dictionary(
+            uniqueKeysWithValues: models.compactMap { kind, state in
+                Job(rawValue: kind).flatMap { job in JobStatus(rawValue: state).map { (job, $0) } }
+            })
+    }
+
+    @MainActor private func switchJob(_ job: Job, on: Bool) async {
+        guard let url = URL(string: "http://127.0.0.1:\(jobsPort)/v1/models/\(job.rawValue)") else { return }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.httpMethod = "POST"
+        request.httpBody = Data("{\"enabled\": \(on)}".utf8)
+        guard let (data, _) = try? await URLSession.shared.data(for: request),  // if it fails, the next refresh tries again
+            let state = (try? JSONSerialization.jsonObject(with: data) as? [String: String])?["state"].flatMap(JobStatus.init),
+            servedJobs[job] != nil, stoppedJobs.contains(job) != on
+        else { return }
+        jobStatus[job] = state
     }
 
     public func startStack() {
@@ -625,13 +702,18 @@ public final class ServerManager: ObservableObject {
         if routerEnabled { startRouter() }
         if embedEnabled { startEmbedder() }
         extras.forEach { startExtra($0) }
-        startJobs()
+        stoppedJobs = []
+        // Restarting a helper that already has every model would cut off work it is doing.
+        if isAlive("jobs"), servedJobs == findJobs() { refreshJobs() } else { startJobs() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.refreshStatus() }
     }
 
     public func stopStack(onlyIfStartedByApp: Bool = false, wait: Bool = false) {
         let sync = wait
         stopServer(name: "jobs", sync: sync)
+        stoppedJobs = Set(Job.helpers)
+        servedJobs = [:]
+        jobStatus = [:]
         for extra in extras where !onlyIfStartedByApp || startedExtras.contains(extra.id) { stopExtra(extra, sync: sync) }
         if !onlyIfStartedByApp || didStartMain {
             stopServer(name: "server", sync: sync)

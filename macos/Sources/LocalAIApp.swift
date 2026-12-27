@@ -261,6 +261,7 @@ private struct ServiceRow: View {
     let port: String
     let path: String
     let status: ServerStatus
+    var statusText: String?
     let onCopy: () -> Void
     let onStart: () -> Void
     let onStop: () -> Void
@@ -275,11 +276,11 @@ private struct ServiceRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(name)
                     .font(.subheadline)
-                Text(hovering ? "\(host):\(port)" : status.rawValue)
+                Text(hovering ? "\(host):\(port)" : statusText ?? status.rawValue)
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .contentTransition(.numericText())
-                    .animation(.default, value: status)
+                    .animation(.default, value: statusText ?? status.rawValue)
             }
             .help(endpoint)
             Spacer()
@@ -356,6 +357,15 @@ struct MenuBarContentView: View {
                         "Embedder", port: manager.embedPort, path: "/v1/embeddings",
                         status: manager.embedderStatus,
                         onStart: { manager.startEmbedder() }, onStop: { manager.stopEmbedder() })
+                }
+                ForEach(Job.helpers.filter { setup.folder(for: $0) != nil }) { job in
+                    let status = manager.jobStatus[job] ?? .stopped
+                    // The helper never listens on the network, whatever the LAN setting is.
+                    ServiceRow(
+                        name: job.title, host: "127.0.0.1", port: manager.jobsPort, path: job.path,
+                        status: status.server, statusText: status.title,
+                        onCopy: { manager.statusMessage = "Copied \(job.title) endpoint" },
+                        onStart: { manager.startJob(job) }, onStop: { manager.stopJob(job) })
                 }
             }
             .padding(.vertical, 6)
