@@ -7,6 +7,22 @@ public enum ServerStatus: String {
     case offline = "Offline"
     case loading = "Loading..."
     case online = "Online"
+    case failed = "Failed to load"  // the server answers, but its model did not load
+
+    /// Reads a server's /health answer. Matches check_health in app/stack.py.
+    static func health(_ body: Data) -> ServerStatus {
+        guard let info = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return .online }
+        if info["preload_in_progress"] as? Bool == true { return .loading }
+        let failures = info["preload_failures"] as? [String: Any] ?? [:]
+        let loaded = info["loaded_models"] as? [String: Any] ?? [:]
+        // A failure is remembered until a restart, even if the model loaded later.
+        return failures.keys.contains { loaded[$0] == nil } ? .failed : .online
+    }
+}
+
+/// The context size to save and to start with, so an empty or mistyped field can't make the two differ.
+func contextTokens(_ text: String, default fallback: Int) -> Int {
+    Int(text.trimmingCharacters(in: .whitespaces)).flatMap { $0 >= 0 ? $0 : nil } ?? fallback
 }
 
 /// Engine answers stop at 2,048 tokens unless told otherwise; a quarter of the context lets answers run longer without crowding the prompt.
@@ -106,7 +122,10 @@ public final class ServerManager: ObservableObject {
         }
     }
     @Published public var mainExtraFlags: String = UserDefaults.standard.string(forKey: "lai_main_flags") ?? "" {
-        didSet { UserDefaults.standard.set(mainExtraFlags, forKey: "lai_main_flags") }
+        didSet {
+            UserDefaults.standard.set(mainExtraFlags, forKey: "lai_main_flags")
+            syncStackConfig()
+        }
     }
 
     // Router
@@ -135,7 +154,10 @@ public final class ServerManager: ObservableObject {
         }
     }
     @Published public var routerExtraFlags: String = UserDefaults.standard.string(forKey: "lai_router_flags") ?? "" {
-        didSet { UserDefaults.standard.set(routerExtraFlags, forKey: "lai_router_flags") }
+        didSet {
+            UserDefaults.standard.set(routerExtraFlags, forKey: "lai_router_flags")
+            syncStackConfig()
+        }
     }
 
     // Embedder
@@ -158,7 +180,10 @@ public final class ServerManager: ObservableObject {
         }
     }
     @Published public var embedExtraFlags: String = UserDefaults.standard.string(forKey: "lai_embed_flags") ?? "" {
-        didSet { UserDefaults.standard.set(embedExtraFlags, forKey: "lai_embed_flags") }
+        didSet {
+            UserDefaults.standard.set(embedExtraFlags, forKey: "lai_embed_flags")
+            syncStackConfig()
+        }
     }
 
     // Extra labelled models and saved presets
@@ -202,6 +227,9 @@ public final class ServerManager: ObservableObject {
     public var didStartRouter: Bool = false
     public var didStartEmbedder: Bool = false
     private var pollTimer: Timer?
+    private var stoppingPids: Set<Int32> = []  // stopped on purpose, so their exit is not a crash
+    /// Why something didn't start, so a preset's own message can't hide it.
+    var startProblem: String?
 
     var jobsPort = "8084"
     /// Models stopped from the menu bar. Not saved, so reopening the app makes them all available again.
@@ -251,7 +279,11 @@ public final class ServerManager: ObservableObject {
             (json["version"] as? Int) == 1
         else { return }
         isHydratingConfig = true
-        defer { isHydratingConfig = false }
+        defer {
+            isHydratingConfig = false
+            // Files from before extra flags were shared with start-ai get them now.
+            if (json["main"] as? [String: Any])?["extra_flags"] == nil { syncStackConfig() }
+        }
 
         if let lan = json["allow_lan"] as? Bool { allowLAN = lan }
         if let ctx = json["ctx"] as? Int { mainKVSize = String(ctx) }
@@ -273,11 +305,13 @@ public final class ServerManager: ObservableObject {
         if let main = json["main"] as? [String: Any] {
             if let port = main["port"] as? Int { mainPort = String(port) }
             if let model = main["model"] as? String, !model.isEmpty { mainModel = model }
+            if let flags = main["extra_flags"] as? String { mainExtraFlags = flags }
         }
         if let router = json["router"] as? [String: Any] {
             if let on = router["enabled"] as? Bool { routerEnabled = on }
             if let port = router["port"] as? Int { routerPort = String(port) }
             if let model = router["model"] as? String, !model.isEmpty { routerModel = model }
+            if let flags = router["extra_flags"] as? String { routerExtraFlags = flags }
         }
         if extras.isEmpty, let saved = json["extra"] as? [[String: Any]] {
             extras = saved.compactMap {
@@ -291,6 +325,7 @@ public final class ServerManager: ObservableObject {
             if let on = emb["enabled"] as? Bool { embedEnabled = on }
             if let port = emb["port"] as? Int { embedPort = String(port) }
             if let model = emb["model"] as? String, !model.isEmpty { embedModel = model }
+            if let flags = emb["extra_flags"] as? String { embedExtraFlags = flags }
         }
     }
 
@@ -306,8 +341,8 @@ public final class ServerManager: ObservableObject {
         json["version"] = 1
         if json["backend"] == nil { json["backend"] = "auto" }
         json["allow_lan"] = allowLAN
-        json["ctx"] = Int(mainKVSize.trimmingCharacters(in: .whitespaces)) ?? 24576
-        json["router_ctx"] = Int(routerKVSize.trimmingCharacters(in: .whitespaces)) ?? 8192
+        json["ctx"] = contextTokens(mainKVSize, default: 24576)
+        json["router_ctx"] = contextTokens(routerKVSize, default: 8192)
         json["kv_bits"] = kvBits.trimmingCharacters(in: .whitespaces)
         json["thinking_budget"] = thinkingBudget.trimmingCharacters(in: .whitespaces)
         json["max_tokens"] = maxTokens
@@ -318,18 +353,21 @@ public final class ServerManager: ObservableObject {
         mainDict["enabled"] = true
         mainDict["port"] = Int(mainPort.trimmingCharacters(in: .whitespaces)) ?? 8080
         mainDict["model"] = expand(mainModel)
+        mainDict["extra_flags"] = mainExtraFlags
         json["main"] = mainDict
 
         var routerDict = (json["router"] as? [String: Any]) ?? [:]
         routerDict["enabled"] = routerEnabled
         routerDict["port"] = Int(routerPort.trimmingCharacters(in: .whitespaces)) ?? 8081
         routerDict["model"] = expand(routerModel)
+        routerDict["extra_flags"] = routerExtraFlags
         json["router"] = routerDict
 
         var embDict = (json["embedder"] as? [String: Any]) ?? [:]
         embDict["enabled"] = embedEnabled
         embDict["port"] = Int(embedPort.trimmingCharacters(in: .whitespaces)) ?? 8082
         embDict["model"] = expand(embedModel)
+        embDict["extra_flags"] = embedExtraFlags
         json["embedder"] = embDict
         json["extra"] = extras.map {
             ["label": $0.label, "model": expand($0.model), "port": Int($0.port) ?? 0] as [String: Any]
@@ -379,12 +417,14 @@ public final class ServerManager: ObservableObject {
         return isOurProcess(pid, pidFile: pidFile(name))
     }
 
-    func checkHealth(port: String) async -> Bool {
-        guard let url = URL(string: "http://127.0.0.1:\(port.trimmingCharacters(in: .whitespaces))/health") else { return false }
+    /// Nil if nothing healthy answers.
+    func checkHealth(port: String) async -> ServerStatus? {
+        guard let url = URL(string: "http://127.0.0.1:\(port.trimmingCharacters(in: .whitespaces))/health") else { return nil }
         var req = URLRequest(url: url, timeoutInterval: 1.2)
         req.httpMethod = "GET"
-        guard let (_, resp) = try? await URLSession.shared.data(for: req) else { return false }
-        return (resp as? HTTPURLResponse)?.statusCode == 200
+        guard let (body, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200
+        else { return nil }
+        return ServerStatus.health(body)
     }
 
     public func localIPAddress() -> String? {
@@ -430,19 +470,19 @@ public final class ServerManager: ObservableObject {
         let extraList = extras
         Task {
             let mUp = await checkHealth(port: mPort)
-            let rUp = rOn ? await checkHealth(port: rPort) : false
-            let eUp = eOn ? await checkHealth(port: ePort) : false
-            var up: [UUID: Bool] = [:]
+            let rUp = rOn ? await checkHealth(port: rPort) : nil
+            let eUp = eOn ? await checkHealth(port: ePort) : nil
+            var up: [UUID: ServerStatus] = [:]
             for extra in extraList { up[extra.id] = await checkHealth(port: extra.port) }
             let upExtras = up
             await MainActor.run {
                 self.extraStatus = Dictionary(
                     uniqueKeysWithValues: extraList.map {
-                        ($0.id, upExtras[$0.id] == true ? .online : (self.isAlive($0.processName) ? .loading : .offline))
+                        ($0.id, upExtras[$0.id] ?? (self.isAlive($0.processName) ? .loading : .offline))
                     })
-                self.mainStatus = mUp ? .online : (self.isAlive("server") ? .loading : .offline)
-                self.routerStatus = !rOn ? .offline : (rUp ? .online : (self.isAlive("router") ? .loading : .offline))
-                self.embedderStatus = !eOn ? .offline : (eUp ? .online : (self.isAlive("embedder") ? .loading : .offline))
+                self.mainStatus = mUp ?? (self.isAlive("server") ? .loading : .offline)
+                self.routerStatus = !rOn ? .offline : (rUp ?? (self.isAlive("router") ? .loading : .offline))
+                self.embedderStatus = !eOn ? .offline : (eUp ?? (self.isAlive("embedder") ? .loading : .offline))
                 self.memorySummary = mem
                 self.refreshLogTail()
             }
@@ -489,14 +529,32 @@ public final class ServerManager: ObservableObject {
         FileManager.default.fileExists(atPath: ("~/local-ai/models/\(name)" as NSString).expandingTildeInPath)
     }
 
+    func reportProblem(_ text: String) {
+        startProblem = text
+        statusMessage = text
+    }
+
+    /// True, with a message, if another enabled server or the helper for other apps is set to this port.
+    private func portTaken(_ port: String, by name: String) -> Bool {
+        let ports = [("Main", mainPort)] + (routerEnabled ? [("Router", routerPort)] : []) + (embedEnabled ? [("Embedder", embedPort)] : [])
+        let wanted = port.trimmingCharacters(in: .whitespaces)
+        guard
+            let other = (ports + [("Pictures, voice and reading", jobsPort)]).first(where: {
+                $0.0 != name && $0.1.trimmingCharacters(in: .whitespaces) == wanted
+            })
+        else { return false }
+        reportProblem("\(name) not started: port \(wanted) is also used by \(other.0). Change one in Settings.")
+        return true
+    }
+
     /// Nil, with a message, if nothing can run yet.
     func python() -> String? {
         let py = expand(pythonPath)
         if FileManager.default.isExecutableFile(atPath: py) { return py }
-        statusMessage =
+        reportProblem(
             pythonPath == Engine.defaultPython
-            ? "Nothing is set up yet. Open Models and click Set Up."
-            : "Python not found at \(py). Check Settings → Runtime."
+                ? "Nothing is set up yet. Open Models and click Set Up."
+                : "Python not found at \(py). Check Settings → Runtime.")
         return nil
     }
 
@@ -510,16 +568,16 @@ public final class ServerManager: ObservableObject {
     public func startMain() {
         guard let py = python() else { return }
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
-        guard mainStatus == .offline else { return }
+        guard mainStatus == .offline, !portTaken(mainPort, by: "Main") else { return }
         guard !isMissing(mainModel) else {
-            statusMessage = "The main model is missing. Open Models and set one up."
+            reportProblem("The main model is missing. Open Models and set one up.")
             return
         }
         var args = [
             "-m", serverModule, "--host", bindHost, "--port", mainPort.trimmingCharacters(in: .whitespaces), "--model", expand(mainModel),
         ]
         if serverModule == "mlx_vlm.server" {
-            if !mainKVSize.isEmpty { args += ["--max-kv-size", mainKVSize] }
+            args += ["--max-kv-size", String(contextTokens(mainKVSize, default: 24576))]
             if !kvBits.isEmpty { args += ["--kv-bits", kvBits] }
             if !thinkingBudget.isEmpty { args += ["--thinking-budget", thinkingBudget] }
             args += ["--max-num-seqs", "1"]
@@ -537,7 +595,7 @@ public final class ServerManager: ObservableObject {
             env["APC_CHECKPOINT_INTERVAL_TOKENS"] = "4096"
         }
         if serverModule == "mlx_vlm.server", maxTokens != "auto" || env["MLX_VLM_MAX_TOKENS"] == nil,
-            let limit = mlxMaxTokens(choice: maxTokens, contextSize: mainKVSize)
+            let limit = mlxMaxTokens(choice: maxTokens, contextSize: String(contextTokens(mainKVSize, default: 24576)))
         {
             env["MLX_VLM_MAX_TOKENS"] = String(limit)
         }
@@ -557,9 +615,9 @@ public final class ServerManager: ObservableObject {
     public func startRouter() {
         guard let py = python() else { return }
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
-        guard routerEnabled && routerStatus == .offline else { return }
+        guard routerEnabled && routerStatus == .offline, !portTaken(routerPort, by: "Router") else { return }
         guard !isMissing(routerModel) else {
-            statusMessage = "The router's model is missing. Choose one in Settings → Router, or turn it off."
+            reportProblem("The router's model is missing. Choose one in Settings → Router, or turn it off.")
             return
         }
         // A reranker loaded with --model is loaded a second time by /v1/rerank.
@@ -571,7 +629,7 @@ public final class ServerManager: ObservableObject {
             isReranker ? "--reranker-model" : "--model", expand(routerModel),
         ]
         if serverModule == "mlx_vlm.server" {
-            if !routerKVSize.isEmpty { args += ["--max-kv-size", routerKVSize] }
+            args += ["--max-kv-size", String(contextTokens(routerKVSize, default: 8192))]
             args += ["--max-num-seqs", "1"]
         }
         args += splitFlags(routerExtraFlags)
@@ -592,9 +650,9 @@ public final class ServerManager: ObservableObject {
         guard let py = python() else { return }
         try? FileManager.default.createDirectory(atPath: expand(logsDir), withIntermediateDirectories: true)
         let emb = expand(embedModel)
-        guard embedEnabled && embedderStatus == .offline else { return }
+        guard embedEnabled && embedderStatus == .offline, !portTaken(embedPort, by: "Embedder") else { return }
         guard !isMissing(emb) else {
-            statusMessage = "The embedder's model is missing. Choose one in Settings → Embedder, or turn it off."
+            reportProblem("The embedder's model is missing. Choose one in Settings → Embedder, or turn it off.")
             return
         }
         var args = [
@@ -748,23 +806,24 @@ public final class ServerManager: ObservableObject {
 
     public func applyPreset(_ mode: String) {
         if mode != "max", isMissing(routerModel) || isMissing(embedModel) {
-            statusMessage = "This preset also needs a router and an embedder model. Choose them in Settings first."
+            reportProblem("This preset also needs a router and an embedder model. Choose them in Settings first.")
             return
         }
+        startProblem = nil
         switch mode {
         case "full":
             routerEnabled = true
             embedEnabled = true
             mainKVSize = "24576"
             startStack()
-            statusMessage = "Preset: Full 3-Port Stack"
+            statusMessage = startProblem ?? "Preset: Full 3-Port Stack"
         case "light":
             routerEnabled = true
             embedEnabled = true
             stopMain()
             startRouter()
             startEmbedder()
-            statusMessage = "Preset: Light Mode (Router + Embedder)"
+            statusMessage = startProblem ?? "Preset: Light Mode (Router + Embedder)"
         case "max":
             routerEnabled = false
             embedEnabled = false
@@ -772,7 +831,7 @@ public final class ServerManager: ObservableObject {
             stopRouter()
             stopEmbedder()
             startMain()
-            statusMessage = "Preset: Main Only (32K KV)"
+            statusMessage = startProblem ?? "Preset: Main Only (32K KV)"
         default:
             break
         }
@@ -785,7 +844,7 @@ public final class ServerManager: ObservableObject {
         // Append, so a cleared log restarts at the top and a crash stays readable after a restart.
         let descriptor = open(logPath, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o644)
         guard descriptor >= 0 else {
-            statusMessage = "Cannot write \(logPath)"
+            reportProblem("Cannot write \(logPath)")
             return false
         }
         let handle = FileHandle(fileDescriptor: descriptor)
@@ -797,7 +856,7 @@ public final class ServerManager: ObservableObject {
         if args.starts(with: ["-m", "mlx_vlm.server"]) {
             let wrapper = Engine.script("mlx_server.py")
             guard FileManager.default.fileExists(atPath: wrapper) else {
-                statusMessage = "Not starting \(name): \(wrapper) is missing. Download Local AI again."
+                reportProblem("Not starting \(name): \(wrapper) is missing. Download Local AI again.")
                 return false
             }
             arguments.replaceSubrange(0..<2, with: [wrapper])
@@ -810,6 +869,7 @@ public final class ServerManager: ObservableObject {
         p.terminationHandler = { [weak self] ended in
             DispatchQueue.main.async {
                 guard let self else { return }
+                let onPurpose = self.stoppingPids.remove(ended.processIdentifier) != nil
                 // A quick restart has already recorded a newer process; leave its state alone.
                 if let current = self.readPid(pf), current != ended.processIdentifier { return }
                 switch name {
@@ -817,6 +877,11 @@ public final class ServerManager: ObservableObject {
                 case "router": self.didStartRouter = false
                 case "embedder": self.didStartEmbedder = false
                 default: break
+                }
+                // SIGTERM is how stop-ai stops a server.
+                let terminated = ended.terminationReason == .uncaughtSignal && ended.terminationStatus == SIGTERM
+                if !onPurpose, !terminated, ended.terminationReason == .uncaughtSignal || ended.terminationStatus != 0 {
+                    self.statusMessage = "The \(name) stopped unexpectedly. Look at its log in Logs."
                 }
                 self.refreshStatus()
             }
@@ -826,7 +891,7 @@ public final class ServerManager: ObservableObject {
             try? "\(p.processIdentifier)\n".write(toFile: pf, atomically: true, encoding: .utf8)
             return true
         } catch {
-            statusMessage = "Failed to start \(name): \(error.localizedDescription)"
+            reportProblem("Failed to start \(name): \(error.localizedDescription)")
             return false
         }
     }
@@ -837,6 +902,7 @@ public final class ServerManager: ObservableObject {
             try? FileManager.default.removeItem(atPath: pf)
             return
         }
+        stoppingPids.insert(pid)
         let terminate = {
             kill(pid, SIGTERM)
             for _ in 0..<30 {

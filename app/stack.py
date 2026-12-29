@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import socket
@@ -13,6 +15,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,6 +23,7 @@ CONFIG_VERSION = 1
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MLX_SERVER = str(Path(__file__).resolve().with_name("mlx_server.py"))  # mlx_vlm without browser access
 DEFAULT_CONFIG_PATH = Path(os.environ.get("LOCAL_AI_CONFIG", "~/.config/local-ai/stack.json")).expanduser()
+OPENCODE_DIR = Path("~/.config/opencode").expanduser()
 DEFAULT_BASE = Path(os.environ.get("LOCAL_AI_HOME", str(REPO_ROOT))).expanduser()
 
 
@@ -29,6 +33,7 @@ class ProcessSpec:
     port: int
     cmd: list[str]
     env: dict[str, str] = field(default_factory=dict)
+    model: str = ""
 
 
 def default_config() -> dict:
@@ -133,6 +138,9 @@ def plan_processes(
     def expand(p: str) -> str:
         return str(Path(p).expanduser())
 
+    def extra_flags(role: str) -> list[str]:
+        return str(cfg[role].get("extra_flags") or "").split()  # split on spaces, like the Mac app
+
     if backend == "mlx":
         if cfg["main"].get("enabled", True):
             cmd = [
@@ -171,7 +179,8 @@ def plan_processes(
                 if cfg.get("apc", True)
                 else {}
             )
-            specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd, env))
+            cmd += extra_flags("main")
+            specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd, env, expand(cfg["main"]["model"])))
         if cfg["router"].get("enabled", True):
             cmd = [
                 py,
@@ -186,8 +195,9 @@ def plan_processes(
                 str(r_ctx),
                 "--max-num-seqs",
                 "1",
+                *extra_flags("router"),
             ]
-            specs.append(ProcessSpec("router", int(cfg["router"]["port"]), cmd))
+            specs.append(ProcessSpec("router", int(cfg["router"]["port"]), cmd, model=expand(cfg["router"]["model"])))
         if cfg["embedder"].get("enabled", True):
             cmd = [
                 py,
@@ -198,8 +208,11 @@ def plan_processes(
                 str(cfg["embedder"]["port"]),
                 "--embedding-model",
                 expand(cfg["embedder"]["model"]),
+                *extra_flags("embedder"),
             ]
-            specs.append(ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd))
+            specs.append(
+                ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd, model=expand(cfg["embedder"]["model"]))
+            )
         for extra in _usable_extras(cfg):
             cmd = [
                 py,
@@ -233,7 +246,7 @@ def plan_processes(
                 "-ngl",
                 str(ngl),
             ]
-            specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd))
+            specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd, model=expand(cfg["main"]["model"])))
         if cfg["router"].get("enabled", True):
             cmd = [
                 "llama-server",
@@ -250,7 +263,7 @@ def plan_processes(
                 "-ngl",
                 str(ngl),
             ]
-            specs.append(ProcessSpec("router", int(cfg["router"]["port"]), cmd))
+            specs.append(ProcessSpec("router", int(cfg["router"]["port"]), cmd, model=expand(cfg["router"]["model"])))
         if cfg["embedder"].get("enabled", True):
             cmd = [
                 "llama-server",
@@ -266,7 +279,9 @@ def plan_processes(
                 "-ngl",
                 str(ngl),
             ]
-            specs.append(ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd))
+            specs.append(
+                ProcessSpec("embedder", int(cfg["embedder"]["port"]), cmd, model=expand(cfg["embedder"]["model"]))
+            )
         for extra in _usable_extras(cfg):
             cmd = [
                 "llama-server",
@@ -288,15 +303,29 @@ def plan_processes(
 
 
 def check_health(port: int, timeout: float = 1.0) -> str:
+    """ready | loading | failed (it answers, but its model did not load) | down"""
     url = f"http://127.0.0.1:{port}/health"
     req = urllib.request.Request(url, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return "ready" if resp.status == 200 else "loading"
+            if resp.status != 200:
+                return "loading"
+            body = resp.read()
     except urllib.error.HTTPError as e:
         return "loading" if e.code == 503 else "down"
     except Exception:
         return "down"
+    try:
+        info = json.loads(body)
+    except ValueError:
+        return "ready"
+    if not isinstance(info, dict):
+        return "ready"
+    if info.get("preload_in_progress"):
+        return "loading"
+    # A failure is remembered until a restart, even if the model loaded later. Matches health() in the Mac app.
+    failed = set(info.get("preload_failures") or {}) - set(info.get("loaded_models") or {})
+    return "failed" if failed else "ready"
 
 
 def is_port_busy(port: int) -> bool:
@@ -379,14 +408,35 @@ def start_spec(spec: ProcessSpec, logs_dir: Path) -> str:
     log_path = logs_dir / f"{spec.name}.log"
     pid_path = logs_dir / f"{spec.name}.pid"
     # A server takes seconds to open its port; a second copy would replace its PID file and hide it from stop.
-    if pid := live_pid(pid_path):
-        return f"{spec.name}: PID {pid} is already starting (skipping)"
+    # It may also be shutting down, which takes stop_name up to 3 seconds.
+    deadline = time.monotonic() + 4
+    while pid := live_pid(pid_path):
+        if time.monotonic() > deadline or is_port_busy(spec.port):
+            return f"{spec.name}: PID {pid} is already starting (skipping)"
+        time.sleep(0.2)
+    if spec.model.startswith("/") and not Path(spec.model).exists():  # anything else is a Hugging Face name
+        return f"{spec.name}: not started, its model is missing at {spec.model}. Fix the path in stack.json or turn it off."
     rotate_log(log_path)
     env = {**os.environ, **spec.env}
     with log_path.open("ab") as lf:
-        proc = subprocess.Popen(spec.cmd, stdout=lf, stderr=lf, env=env, start_new_session=True)
+        try:
+            proc = subprocess.Popen(spec.cmd, stdout=lf, stderr=lf, env=env, start_new_session=True)
+        except OSError as e:
+            return f"{spec.name}: not started, {spec.cmd[0]} could not run ({e.strerror}). Run: stack.py doctor"
     pid_path.write_text(f"{proc.pid}\n")
     return f"{spec.name}: started PID {proc.pid} on :{spec.port}"
+
+
+def start_all(specs: list[ProcessSpec], logs_dir: Path) -> list[str]:
+    results: list[str] = []
+    ports: dict[int, str] = {}
+    for spec in specs:
+        if spec.port in ports:
+            results.append(f"{spec.name}: not started, port {spec.port} is also set for {ports[spec.port]}")
+            continue
+        ports[spec.port] = spec.name
+        results.append(start_spec(spec, logs_dir))
+    return results
 
 
 def started_after(pid: int, when: float) -> bool:
@@ -420,6 +470,13 @@ def stop_name(name: str, logs_dir: Path) -> str:
     pid_path = logs_dir / f"{name}.pid"
     if not pid_path.exists():
         return f"{name}: no PID file"
+
+    def forget() -> None:
+        # The server may have been started again while this one was shutting down.
+        with contextlib.suppress(OSError):
+            if pid_path.read_text().strip() == str(pid):
+                pid_path.unlink()
+
     try:
         pid = int(pid_path.read_text().strip())
     except ValueError:
@@ -435,19 +492,22 @@ def stop_name(name: str, logs_dir: Path) -> str:
             try:
                 os.kill(pid, 0)
             except ProcessLookupError:
-                pid_path.unlink(missing_ok=True)
+                forget()
                 return f"{name}: stopped PID {pid}"
         os.kill(pid, signal.SIGKILL)
-        pid_path.unlink(missing_ok=True)
+        forget()
         return f"{name}: force-killed PID {pid}"
     except ProcessLookupError:
-        pid_path.unlink(missing_ok=True)
+        forget()
         return f"{name}: PID {pid} already exited"
 
 
 def stop_all(logs_dir: Path) -> list[str]:
     """Stop every server that left a PID file, including ones the config no longer enables."""
-    results = [stop_name(p.stem, logs_dir) for p in sorted(logs_dir.glob("*.pid"))]
+    names = [p.stem for p in sorted(logs_dir.glob("*.pid"))]
+    # All at once: a start meanwhile would skip a server that is still up, only for it to be stopped next.
+    with ThreadPoolExecutor(max_workers=len(names) or 1) as pool:
+        results = list(pool.map(lambda name: stop_name(name, logs_dir), names))
     return results or ["no running servers recorded"]
 
 
@@ -489,14 +549,39 @@ def run_doctor(cfg: dict) -> int:
     for role in ("main", "router", "embedder"):
         port = int(cfg[role]["port"])
         print(f"Port {port} ({role}): {check_health(port)} | busy={is_port_busy(port)}")
+    if warning := opencode_context_warning(cfg):
+        print(f"WARN: {warning}")
     free_gb = shutil.disk_usage(Path.home()).free / 1_073_741_824.0
     print(f"Free disk: {free_gb:.1f} GB")
     return 0 if ok else 1
 
 
+def opencode_context_warning(cfg: dict, folder: Path | None = None) -> str | None:
+    """Says so when OpenCode is set to a different context size than the main model runs with."""
+    folder = folder or OPENCODE_DIR
+    model, ctx = str(Path(cfg["main"]["model"]).expanduser()), int(cfg["ctx"])
+    for path in (folder / "opencode.jsonc", folder / "opencode.json"):
+        if not path.exists():
+            continue
+        try:
+            # shortcut: only whole-line comments are understood; use a JSONC parser if others turn up.
+            data = json.loads(re.sub(r"(?m)^\s*//.*$", "", path.read_text()))
+            providers = [*(data.get("provider") or {}).values(), *(data.get("providers") or {}).values()]
+            limits = [p["models"][model].get("limit", {}).get("context") for p in providers if model in p["models"]]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return f"could not read the context size in {path}"
+        for limit in limits:
+            if limit != ctx:
+                return f"{path} says this model reads {limit} tokens, but stack.json says {ctx}. Make them the same."
+    return None
+
+
 def build_opencode_config(cfg: dict, base_dir: Path = DEFAULT_BASE, repo_root: Path = REPO_ROOT) -> dict:
     main_port = int(cfg["main"]["port"])
-    model_name = Path(cfg["main"]["model"]).name or "local-model"
+    model = str(Path(cfg["main"]["model"]).expanduser())  # the server loads whatever name a request sends
+    model_name = Path(model).name
+    ctx = int(cfg["ctx"])
+    limit = {"context": ctx, "output": answer_limit(ctx, cfg.get("max_tokens", "auto")) or min(2048, ctx // 2)}
     py = str(base_dir / ".venv/bin/python")
     mcp_script = str(repo_root / "app/mcp_server.py")
     return {
@@ -505,10 +590,10 @@ def build_opencode_config(cfg: dict, base_dir: Path = DEFAULT_BASE, repo_root: P
             "local": {
                 "package": "@opencode/ai/providers/openai-compatible",
                 "settings": {"baseURL": f"http://127.0.0.1:{main_port}/v1"},
-                "models": {model_name: {"name": f"{model_name} (Local)"}},
+                "models": {model: {"name": f"{model_name} (Local)", "limit": limit}},
             }
         },
-        "model": f"local/{model_name}",
+        "model": f"local/{model}",
         "mcp": {
             "local-ai-tools": {
                 "type": "local",
@@ -520,7 +605,12 @@ def build_opencode_config(cfg: dict, base_dir: Path = DEFAULT_BASE, repo_root: P
 
 
 def write_opencode_config(cfg: dict, path: Path | None = None) -> Path:
-    target = path or Path("~/.config/opencode/opencode.json").expanduser()
+    target = path or OPENCODE_DIR / "opencode.json"
+    if (other := target.with_suffix(".jsonc")).exists():
+        raise ValueError(
+            f"{other} already exists, and OpenCode would read both. "
+            "Run this again with --dry-run and copy what you need into it."
+        )
     target.parent.mkdir(parents=True, exist_ok=True)
     existing: dict = {}
     if target.exists() and (text := target.read_text()).strip():
@@ -578,15 +668,17 @@ def main() -> int:
         return 0
 
     if args.action == "start":
-        for s in specs:
-            print(start_spec(s, logs_dir))
+        results = start_all(specs, logs_dir)
+        print("\n".join(results))
+        return int(any("not started" in r for r in results))
     elif args.action == "stop":
         print("\n".join(stop_all(logs_dir)))
     elif args.action == "restart":
         print("\n".join(stop_all(logs_dir)))
         time.sleep(1.0)
-        for s in specs:
-            print(start_spec(s, logs_dir))
+        results = start_all(specs, logs_dir)
+        print("\n".join(results))
+        return int(any("not started" in r for r in results))
     else:
         print(f"Backend: {backend} | {read_ram_summary()}")
         for s in specs:

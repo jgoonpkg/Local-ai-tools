@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import signal
 import sys
 import tempfile
 import textwrap
@@ -136,6 +137,13 @@ class JobsServerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reply.status_code, 500)
         self.assertIn("try again", reply.json()["error"]["message"])
         self.assertEqual((await self.draw("a cat")).status_code, 200)
+
+    async def test_model_that_died_while_idle_is_not_shown_as_loaded(self) -> None:
+        await self.draw("a cat")
+        self.assertEqual(await self.states(self.client), {"images": "loaded"})
+        os.kill(self.started()[0], signal.SIGKILL)
+        await asyncio.sleep(0.2)  # well before the idle timer
+        self.assertEqual(await self.states(self.client), {"images": "ready"})
 
     async def test_cancelled_job_stops_the_model(self) -> None:
         engine = jobs_server.Engine([sys.executable, str(self.folder / "fake.py"), str(self.pids)])

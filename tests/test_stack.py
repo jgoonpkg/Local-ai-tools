@@ -178,10 +178,101 @@ class TestStackCLI(unittest.TestCase):
         cfg["main"]["port"] = 8080
         cfg["main"]["model"] = "/models/Qwen3.5-35B-A3B-Q4_K_M.gguf"
         oc = stack.build_opencode_config(cfg, base_dir=Path("/repo"), repo_root=Path("/repo"))
-        self.assertEqual(oc["model"], "local/Qwen3.5-35B-A3B-Q4_K_M.gguf")
+        self.assertEqual(oc["model"], "local//models/Qwen3.5-35B-A3B-Q4_K_M.gguf")
         self.assertEqual(oc["providers"]["local"]["settings"]["baseURL"], "http://127.0.0.1:8080/v1")
         self.assertEqual(oc["mcp"]["local-ai-tools"]["type"], "local")
         self.assertEqual(oc["mcp"]["local-ai-tools"]["command"], ["/repo/.venv/bin/python", "/repo/app/mcp_server.py"])
+        [(model, settings)] = oc["providers"]["local"]["models"].items()
+        self.assertEqual(model, "/models/Qwen3.5-35B-A3B-Q4_K_M.gguf")  # the server would download a bare name
+        self.assertEqual(settings["limit"], {"context": 24576, "output": 6144})
+
+    def test_opencode_config_is_not_added_beside_a_jsonc_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "opencode.jsonc").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                stack.write_opencode_config(stack.default_config(), Path(d) / "opencode.json")
+            self.assertFalse((Path(d) / "opencode.json").exists())
+
+    def test_doctor_notices_a_different_context_size(self):
+        cfg = stack.default_config()
+        text = '{\n  // note\n  "provider": {"x": {"models": {"%s": {"limit": {"context": 24576}}}}}\n}'
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(stack.opencode_context_warning(cfg, Path(d)))
+            (Path(d) / "opencode.jsonc").write_text(text % cfg["main"]["model"])
+            self.assertIsNone(stack.opencode_context_warning(cfg, Path(d)))
+            cfg["ctx"] = 32768
+            self.assertIn("24576", stack.opencode_context_warning(cfg, Path(d)) or "")
+            (Path(d) / "opencode.jsonc").write_text("{,}")
+            self.assertIn("could not read", stack.opencode_context_warning(cfg, Path(d)) or "")
+
+    def test_health_tells_a_failed_or_loading_model_from_a_ready_one(self):
+        failure = {"text_generation": {"error": "x"}}
+        cases = [
+            ({"model_ready": False, "preload_failures": failure, "loaded_models": {}}, "failed"),
+            ({"model_ready": False, "preload_in_progress": True}, "loading"),
+            ({"preload_failures": failure, "loaded_models": {"text_generation": {}}}, "ready"),  # loaded later
+            ({"model_ready": False, "preload_failures": {}, "loaded_models": {"embedding": {}}}, "ready"),
+            ({"status": "ok"}, "ready"),
+            ([], "ready"),
+        ]
+        for body, expected in cases:
+            reply = mock.MagicMock(status=200)
+            reply.read.return_value = json.dumps(body).encode()
+            reply.__enter__.return_value = reply
+            with mock.patch("urllib.request.urlopen", return_value=reply):
+                self.assertEqual(stack.check_health(1), expected, body)
+
+    def test_start_during_a_shutdown_starts_a_new_server(self):
+        code = "import signal, sys, time\n"
+        code += "signal.signal(signal.SIGTERM, lambda *a: (time.sleep(1), sys.exit(0)))\ntime.sleep(30)"
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        spec = stack.ProcessSpec("server", port, [sys.executable, "-c", code])
+        with tempfile.TemporaryDirectory() as d:
+            stack.start_spec(spec, Path(d))
+            self.addCleanup(stack.stop_name, "server", Path(d))
+            first = stack.live_pid(Path(d) / "server.pid")
+            time.sleep(0.5)  # until it handles the signal
+            stopping = threading.Thread(target=stack.stop_name, args=("server", Path(d)))
+            stopping.start()
+            time.sleep(0.2)
+            self.assertIn("started", stack.start_spec(spec, Path(d)))
+            stopping.join()
+            second = stack.live_pid(Path(d) / "server.pid")
+            self.assertIsNotNone(second)
+            self.assertNotEqual(first, second)
+            stack.stop_name("server", Path(d))
+
+    def test_stop_all_stops_every_server_at_once(self):
+        together = threading.Barrier(2, timeout=2)  # breaks if one waits for the other
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("server", "embedder"):
+                (Path(d) / f"{name}.pid").write_text("1")
+            with mock.patch.object(stack, "stop_name", lambda name, _: together.wait() >= 0 and name):
+                self.assertEqual(stack.stop_all(Path(d)), ["embedder", "server"])
+
+    def test_what_cannot_start_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            gone = stack.ProcessSpec("server", 1, ["/no/such/program"])
+            no_model = stack.ProcessSpec("router", 2, [sys.executable, "-c", ""], model="/no/such/model")
+            same_port = stack.ProcessSpec("embedder", 2, [sys.executable, "-c", ""])
+            results = stack.start_all([gone, no_model, same_port], Path(d))
+            for result, reason in zip(
+                results, ("could not run", "model is missing", "also set for router"), strict=True
+            ):
+                self.assertIn("not started", result)
+                self.assertIn(reason, result)
+            self.assertEqual(list(Path(d).glob("*.pid")), [])
+
+    def test_extra_flags_from_the_app_are_used(self):
+        cfg = stack.default_config()
+        cfg["main"]["extra_flags"] = " --draft-model  /m/draft "
+        cfg["router"]["extra_flags"] = "--x"
+        cfg["embedder"]["extra_flags"] = "--y"
+        _, specs = stack.plan_processes("Darwin", "arm64", cfg, python_exe="/py")
+        self.assertEqual([s.cmd[-1] for s in specs], ["/m/draft", "--x", "--y"])
+        self.assertEqual(specs[0].cmd[-2], "--draft-model")
 
 
 if __name__ == "__main__":

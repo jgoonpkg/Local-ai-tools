@@ -68,6 +68,7 @@ extension ServerManager {
             || extraStatus.values.contains { $0 != .offline }
         // Stop first, while ports and names still describe the running servers, and wait for them to exit.
         if wasRunning { stopStack(wait: true) }
+        startProblem = nil
         let p = preset.profile
         mainModel = p.mainModel
         mainPort = p.mainPort
@@ -89,11 +90,11 @@ extension ServerManager {
         extras = p.extras ?? []
         maxTokens = p.maxTokens ?? "auto"
         if wasRunning { startStack() }
-        statusMessage = "Preset: \(preset.name)"
+        statusMessage = startProblem ?? "Preset: \(preset.name)"
     }
 
     func addExtra() {
-        let used = [mainPort, routerPort, embedPort] + extras.map(\.port)
+        let used = [mainPort, routerPort, embedPort, jobsPort] + extras.map(\.port)
         let port = (8083...8999).map(String.init).first { !used.contains($0) } ?? ""
         extras.append(ExtraModel(label: "New model", model: "", port: port))
     }
@@ -105,9 +106,9 @@ extension ServerManager {
 
     func startExtra(_ extra: ExtraModel) {
         guard let py = python() else { return }
-        let taken = [mainPort, routerPort, embedPort] + extras.filter { $0.id != extra.id }.map(\.port)
+        let taken = [mainPort, routerPort, embedPort, jobsPort] + extras.filter { $0.id != extra.id }.map(\.port)
         guard UInt16(extra.port) != nil, !taken.contains(extra.port) else {
-            statusMessage = "\(extra.label): pick a port no other model uses"
+            reportProblem("\(extra.label): pick a port no other model uses")
             return
         }
         let model = expand(extra.model)
