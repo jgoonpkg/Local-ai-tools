@@ -68,6 +68,8 @@ struct LocalAIApp: App {
             let dotColor: NSColor
             if manager.isQuitting {
                 dotColor = .systemOrange
+            } else if manager.overallStatus == .failed {
+                dotColor = .systemRed
             } else if manager.mainStatus == .online || manager.routerStatus == .online || manager.embedderStatus == .online {
                 dotColor = .systemGreen
             } else if manager.mainStatus == .loading || manager.routerStatus == .loading || manager.embedderStatus == .loading {
@@ -190,6 +192,7 @@ extension ServerStatus {
         switch self {
         case .online: .green
         case .loading: .orange
+        case .failed: .red
         case .offline: .gray
         }
     }
@@ -206,9 +209,10 @@ extension ServerManager {
         }
     }
 
-    /// One state for the enabled servers: all online, all offline, or starting/partial.
+    /// One state for the enabled servers: any failed, all online, all offline, or starting/partial.
     var overallStatus: ServerStatus {
         let all = [mainStatus] + (routerEnabled ? [routerStatus] : []) + (embedEnabled ? [embedderStatus] : [])
+        if all.contains(.failed) { return .failed }
         if all.allSatisfy({ $0 == .online }) { return .online }
         return all.allSatisfy({ $0 == .offline }) ? .offline : .loading
     }

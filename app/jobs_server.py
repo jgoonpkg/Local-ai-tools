@@ -236,7 +236,8 @@ def build(
     def state(kind: str) -> str:
         if kind in disabled:
             return "stopped"
-        return "loaded" if engine.process and engine.kind == kind else "ready"
+        running_now = engine.process and engine.process.returncode is None  # it may have crashed since
+        return "loaded" if running_now and engine.kind == kind else "ready"
 
     async def health(_: Request) -> Response:
         return JSONResponse({"status": "healthy", "models": {kind: state(kind) for kind in models}})

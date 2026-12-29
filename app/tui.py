@@ -93,7 +93,7 @@ class LocalAITUI(App):
 
     async def action_start_all(self) -> None:
         _, specs = stack.plan_processes(platform.system(), platform.machine(), self.cfg)
-        res = await asyncio.to_thread(lambda: [stack.start_spec(s, self.logs_dir) for s in specs])
+        res = await asyncio.to_thread(stack.start_all, specs, self.logs_dir)
         self.query_one("#msg", Static).update(" | ".join(res))
         await self.refresh_all()
 

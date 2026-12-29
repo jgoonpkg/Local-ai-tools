@@ -86,6 +86,7 @@ extension ServerManager {
         switch overallStatus {
         case .online: return "Running"
         case .offline: return "Off"
+        case .failed: return "Failed to load"
         case .loading:
             let starting =
                 mainStatus == .loading || (routerEnabled && routerStatus == .loading) || (embedEnabled && embedderStatus == .loading)
