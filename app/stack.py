@@ -48,6 +48,8 @@ def default_config() -> dict:
         "thinking_budget": "1024",
         "max_tokens": "auto",  # longest answer: auto | a number of tokens
         "apc": True,
+        "full_context": False,  # let the main model read as much as it was built for
+        "read_chunk": "auto",  # tokens read at a time with full_context: auto | a number of tokens
         "logs_dir": str(DEFAULT_BASE / "logs"),
         "main": {"enabled": True, "port": 8080, "model": str(DEFAULT_BASE / "models/main-lm")},
         "router": {"enabled": True, "port": 8081, "model": str(DEFAULT_BASE / "models/router")},
@@ -118,6 +120,32 @@ def answer_limit(ctx: int, choice: object) -> int | None:
     return min(tokens, ctx // 2) if ctx > 1 else tokens  # leave room for the question
 
 
+def main_context(cfg: dict) -> int:
+    """What the main model can read at once. Matches mainContext in the Mac app."""
+    ctx = int(cfg.get("ctx", 24576))
+    if not cfg.get("full_context"):
+        return ctx
+    try:
+        info = json.loads((Path(cfg["main"]["model"]).expanduser() / "config.json").read_text())
+        return int((info.get("text_config") or info)["max_position_embeddings"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return ctx  # a Hugging Face name or another format doesn't say
+
+
+def read_chunk(choice: object, memory_gb: float) -> int:
+    """Tokens read at a time with full context. Matches readChunk in the Mac app."""
+    if str(choice).strip() == "auto":
+        # Measured at 16 GB: 2048 ran out of memory halfway, 512 read 250,000 tokens. The other steps are estimates.
+        return 256 if memory_gb < 12 else 512 if memory_gb < 24 else 1024 if memory_gb < 48 else 2048
+    try:
+        tokens = int(str(choice))
+    except ValueError:
+        tokens = 0
+    if tokens < 1:
+        raise ValueError(f'"read_chunk" in stack.json must be "auto" or a number above 0, not {choice!r}')
+    return tokens
+
+
 def plan_processes(
     os_name: str,
     arch: str,
@@ -130,7 +158,7 @@ def plan_processes(
 
     bind_host = "0.0.0.0" if cfg.get("allow_lan") else "127.0.0.1"
     py = python_exe or str(DEFAULT_BASE / ".venv/bin/python")
-    ctx = int(cfg.get("ctx", 24576))
+    ctx = main_context(cfg)
     r_ctx = int(cfg.get("router_ctx", 8192))
     ngl = int(cfg.get("ngl", 99))
     specs: list[ProcessSpec] = []
@@ -176,9 +204,15 @@ def plan_processes(
                     # Half as many in-between saves as the engine's 2048: less written to disk, just as fast.
                     "APC_CHECKPOINT_INTERVAL_TOKENS": "4096",
                 }
-                if cfg.get("apc", True)
+                # Its memory check refuses long texts before reading them.
+                if cfg.get("apc", True) and not cfg.get("full_context")
                 else {}
             )
+            if cfg.get("full_context"):
+                memory_gb = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+                cmd += ["--prefill-step-size", str(read_chunk(cfg.get("read_chunk", "auto"), memory_gb))]
+                # The engine gives up after 10 minutes, and a long text can take longer to read.
+                env["MLX_VLM_TOKEN_QUEUE_TIMEOUT"] = os.environ.get("MLX_VLM_TOKEN_QUEUE_TIMEOUT", "7200")
             cmd += extra_flags("main")
             specs.append(ProcessSpec("server", int(cfg["main"]["port"]), cmd, env, expand(cfg["main"]["model"])))
         if cfg["router"].get("enabled", True):
@@ -559,7 +593,7 @@ def run_doctor(cfg: dict) -> int:
 def opencode_context_warning(cfg: dict, folder: Path | None = None) -> str | None:
     """Says so when OpenCode is set to a different context size than the main model runs with."""
     folder = folder or OPENCODE_DIR
-    model, ctx = str(Path(cfg["main"]["model"]).expanduser()), int(cfg["ctx"])
+    model, ctx = str(Path(cfg["main"]["model"]).expanduser()), main_context(cfg)
     for path in (folder / "opencode.jsonc", folder / "opencode.json"):
         if not path.exists():
             continue
@@ -572,7 +606,7 @@ def opencode_context_warning(cfg: dict, folder: Path | None = None) -> str | Non
             return f"could not read the context size in {path}"
         for limit in limits:
             if limit != ctx:
-                return f"{path} says this model reads {limit} tokens, but stack.json says {ctx}. Make them the same."
+                return f"{path} says this model reads {limit} tokens, but Local AI is set to {ctx}. Make them the same."
     return None
 
 
@@ -580,7 +614,7 @@ def build_opencode_config(cfg: dict, base_dir: Path = DEFAULT_BASE, repo_root: P
     main_port = int(cfg["main"]["port"])
     model = str(Path(cfg["main"]["model"]).expanduser())  # the server loads whatever name a request sends
     model_name = Path(model).name
-    ctx = int(cfg["ctx"])
+    ctx = main_context(cfg)
     limit = {"context": ctx, "output": answer_limit(ctx, cfg.get("max_tokens", "auto")) or min(2048, ctx // 2)}
     py = str(base_dir / ".venv/bin/python")
     mcp_script = str(repo_root / "app/mcp_server.py")

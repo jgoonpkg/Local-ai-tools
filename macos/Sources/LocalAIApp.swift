@@ -153,11 +153,11 @@ struct PresetPicker: View {
         let embedder = m.embedderStatus != .offline
         switch id {
         case "full":
-            return m.routerEnabled && m.embedEnabled && m.mainKVSize == "24576" && main && router && embedder
+            return m.routerEnabled && m.embedEnabled && m.mainKVSize == "24576" && !m.fullContext && main && router && embedder
         case "light":
             return m.routerEnabled && m.embedEnabled && !main && router && embedder
         case "max":
-            return !m.routerEnabled && !m.embedEnabled && m.mainKVSize == "32768" && main
+            return !m.routerEnabled && !m.embedEnabled && m.mainKVSize == "32768" && !m.fullContext && main
         default:
             return false
         }
@@ -202,9 +202,9 @@ extension ServerManager {
     func switchPreset(_ id: String) {
         // startMain() is a no-op on a running server, so a new KV size would silently not apply.
         let wasRunning = mainStatus != .offline
-        let oldKV = mainKVSize
+        let old = (mainKVSize, fullContext)
         applyPreset(id)
-        if id != "light", wasRunning, mainKVSize != oldKV {
+        if id != "light", wasRunning, (mainKVSize, fullContext) != old {
             statusMessage = "Stop and start Main Model to apply the new reading size"
         }
     }
