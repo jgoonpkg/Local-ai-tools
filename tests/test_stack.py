@@ -47,6 +47,31 @@ class TestStackCLI(unittest.TestCase):
         _, specs = stack.plan_processes("Darwin", "arm64", cfg, python_exe="/py")
         self.assertFalse(specs[0].env)
 
+    def test_full_context(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ):
+            os.environ.pop("MLX_VLM_TOKEN_QUEUE_TIMEOUT", None)
+            Path(d, "config.json").write_text('{"text_config": {"max_position_embeddings": 262144}}')
+            cfg = stack.default_config()
+            cfg["main"]["model"] = d
+            self.assertEqual(stack.main_context(cfg), 24576)
+            cfg.update(full_context=True, read_chunk="4096")
+            server = stack.plan_processes("Darwin", "arm64", cfg, python_exe="/py")[1][0]
+            self.assertEqual(server.cmd[server.cmd.index("--max-kv-size") + 1], "262144")
+            self.assertEqual(server.cmd[server.cmd.index("--prefill-step-size") + 1], "4096")
+            self.assertEqual(server.env, {"MLX_VLM_TOKEN_QUEUE_TIMEOUT": "7200"})
+            self.assertIn("262144", json.dumps(stack.build_opencode_config(cfg)))
+            for model in ("some/hugging-face-name", "/no/such/model"):
+                cfg["main"]["model"] = model
+                self.assertEqual(stack.main_context(cfg), 24576)
+
+    def test_read_chunk_fits_the_memory_unless_chosen(self):
+        sizes = [stack.read_chunk("auto", gb) for gb in (8, 16, 24, 32, 64)]
+        self.assertEqual(sizes, [256, 512, 1024, 1024, 2048])
+        self.assertEqual(stack.read_chunk("3000", 8), 3000)
+        for bad in ("big", "", 0, -5, None):
+            with self.assertRaisesRegex(ValueError, "read_chunk"):
+                stack.read_chunk(bad, 16)
+
     def test_longest_answer(self):
         def flag(**changes):
             cfg = {**stack.default_config(), **changes}

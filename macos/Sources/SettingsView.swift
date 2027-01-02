@@ -190,6 +190,22 @@ struct SettingsView: View {
                     text: $manager.mainKVSize, prompt: "24576"
                 )
                 .help("KV size (--max-kv-size)")
+                .disabled(manager.fullContext)
+                Toggle(isOn: $manager.fullContext) {
+                    Text("Full context")
+                    Text(
+                        "Reads as much as the model was built for. A very long text can take many minutes, and a big model can still run out of memory."
+                    )
+                }
+                .help("Uses the model's own limit when it is a folder on this Mac, and waits up to 2 hours for it to finish reading.")
+                if manager.fullContext {
+                    field(
+                        "Read this much at a time",
+                        "In tokens. Empty picks a size for this Mac's memory. Higher can be faster; lower it if memory runs out.",
+                        text: $manager.readChunkSize, prompt: "Automatic (\(readChunk("")))"
+                    )
+                    .help("Prefill step size (--prefill-step-size)")
+                }
                 field(
                     "Thinking limit", "In tokens. Higher lets it think longer before it answers, which is slower.",
                     text: $manager.thinkingBudget, prompt: "1024"
@@ -197,8 +213,9 @@ struct SettingsView: View {
                 .help("Thinking budget (--thinking-budget)")
                 Toggle(isOn: $manager.apcEnabled) {
                     Text("Remember the chat for faster replies")
-                    Text("Follow-up messages don't read the whole chat again.")
+                    Text(manager.fullContext ? "Off while full context is on." : "Follow-up messages don't read the whole chat again.")
                 }
+                .disabled(manager.fullContext)
                 .help("APC: prefix cache, 64 blocks")
             } header: {
                 Text("Answers")

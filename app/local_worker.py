@@ -24,15 +24,15 @@ SERVERS = {
     "local-ai-tools": ("/Users/admin/local-ai/.venv/bin/python", ["/Users/admin/local-ai/app/mcp_server.py"]),
 }
 
-# Writes need --allow-writes: the local model has been seen saving a memory after
+# Writes need --allow-writes: the local model has been seen saving things after
 # being told not to.
-WRITE_TOOLS = {"save_memory", "ingest_document"}
+WRITE_TOOLS = {"ingest_document"}
 
-# Never listed: ask (nested call to this same model), delete_memory, remove_document.
+# Never listed: remove_document.
 # No web fetch: a hostile page could make the model put private text into a URL.
 SAFE_TOOLS = {
     "knowledge-mapper": ["query_graph", "list_documents", "verify_graph", "ingest_document"],
-    "local-ai-tools": ["search_memory", "list_memories", "save_memory", "read_pdf"],
+    "local-ai-tools": ["read_pdf"],
 }
 
 INSTRUCTIONS = (
@@ -105,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--allow-writes",
         action="store_true",
-        help="also allow saving memories and ingesting documents (never overwriting)",
+        help="also allow ingesting documents (never overwriting)",
     )
     args = parser.parse_args(argv)
 
