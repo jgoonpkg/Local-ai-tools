@@ -40,7 +40,8 @@ extension ServerManager {
             routerEnabled: routerEnabled, routerModel: routerModel, routerPort: routerPort,
             routerKVSize: routerKVSize, routerExtraFlags: routerExtraFlags,
             embedEnabled: embedEnabled, embedModel: embedModel, embedPort: embedPort,
-            embedExtraFlags: embedExtraFlags, allowLAN: allowLAN, extras: extras, maxTokens: maxTokens
+            embedExtraFlags: embedExtraFlags, allowLAN: allowLAN, extras: extras, maxTokens: maxTokens,
+            fullContext: fullContext, readChunkSize: readChunkSize
         )
     }
 
@@ -89,6 +90,8 @@ extension ServerManager {
         allowLAN = p.allowLAN
         extras = p.extras ?? []
         maxTokens = p.maxTokens ?? "auto"
+        fullContext = p.fullContext ?? false
+        readChunkSize = p.readChunkSize ?? ""
         if wasRunning { startStack() }
         statusMessage = startProblem ?? "Preset: \(preset.name)"
     }

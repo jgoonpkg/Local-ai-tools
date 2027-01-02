@@ -114,6 +114,32 @@ final class ServerLifecycleTests: XCTestCase {
         }
     }
 
+    func testFullContextUsesTheModelsLimitAndTheChosenChunk() throws {
+        try #"{"text_config": {"max_position_embeddings": 262144}}"#.write(
+            to: folder.appendingPathComponent("model/config.json"), atomically: true, encoding: .utf8)
+        let manager = try open(python: "env >> '\(folder.path)/env'; exec sleep 60")
+        manager.fullContext = true
+        manager.readChunkSize = "4096"
+        XCTAssertEqual(try savedConfig()["full_context"] as? Bool, true)
+        XCTAssertEqual(try savedConfig()["read_chunk"] as? String, "4096")
+        XCTAssertEqual(try savedConfig()["ctx"] as? Int, 24576, "the chosen size is kept for when it is turned off")
+        manager.startMain()
+        let started = { (try? String(contentsOf: self.folder.appendingPathComponent("env"), encoding: .utf8)) ?? "" }
+        wait { started().contains("MLX_VLM_TOKEN_QUEUE_TIMEOUT=") }
+        XCTAssertTrue(starts.contains("--max-kv-size 262144 "), starts)
+        XCTAssertTrue(starts.contains("--prefill-step-size 4096"), starts)
+        XCTAssertFalse(started().contains("APC_ENABLED=1"))
+        XCTAssertEqual(ServerManager().readChunkSize, "4096")
+        manager.readChunkSize = "lots"
+        XCTAssertEqual(try savedConfig()["read_chunk"] as? String, "auto")
+    }
+
+    func testAutomaticChunkFitsTheMemory() {
+        let sizes = [8, 16, 24, 32, 64].map { readChunk("", memory: UInt64($0) << 30) }
+        XCTAssertEqual(sizes, [256, 512, 1024, 1024, 2048])
+        XCTAssertEqual(readChunk("3000", memory: 8 << 30), 3000)
+    }
+
     func testExtraFlagsReachStackJSON() throws {
         try #"{"version": 1, "main": {"port": 2}}"#.write(
             to: folder.appendingPathComponent("stack.json"), atomically: true, encoding: .utf8)
@@ -122,6 +148,23 @@ final class ServerLifecycleTests: XCTestCase {
         XCTAssertEqual((try savedConfig()["main"] as? [String: Any])?["extra_flags"] as? String, "--draft-model /m")
         manager.mainExtraFlags = ""
         XCTAssertEqual((try savedConfig()["main"] as? [String: Any])?["extra_flags"] as? String, "")
+    }
+
+    func testAPresetRemembersFullContext() throws {
+        let manager = try open()
+        manager.fullContext = true
+        manager.readChunkSize = "300"
+        manager.savePreset(named: "long")
+        manager.fullContext = false
+        manager.readChunkSize = ""
+        manager.applySaved(manager.presets[0])
+        XCTAssertTrue(manager.fullContext)
+        XCTAssertEqual(manager.readChunkSize, "300")
+        manager.presets[0].profile.fullContext = nil  // saved by an older version
+        manager.presets[0].profile.readChunkSize = nil
+        manager.applySaved(manager.presets[0])
+        XCTAssertFalse(manager.fullContext)
+        XCTAssertEqual(manager.readChunkSize, "")
     }
 
     func testAPresetDoesNotHideAMissingModel() throws {

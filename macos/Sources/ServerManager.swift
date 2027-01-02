@@ -40,6 +40,27 @@ func mlxMaxTokens(choice: String, contextSize: String) -> Int? {
     return min(tokens, ctx / 2)  // leave room for the question
 }
 
+/// What the main model can read at once: the chosen size, or with full context all it was built for. Matches main_context in app/stack.py.
+func mainContext(size: String, full: Bool, model: String) -> Int {
+    let chosen = contextTokens(size, default: 24576)
+    guard full, let data = FileManager.default.contents(atPath: model + "/config.json"),
+        let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return chosen }  // a Hugging Face name doesn't say
+    return (info["text_config"] as? [String: Any] ?? info)["max_position_embeddings"] as? Int ?? chosen
+}
+
+/// Tokens read at a time with full context: the typed number, or a size this Mac's memory can take. Matches read_chunk in app/stack.py.
+func readChunk(_ choice: String, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> Int {
+    if let tokens = Int(choice.trimmingCharacters(in: .whitespaces)), tokens > 0 { return tokens }
+    // Measured at 16 GB: 2048 ran out of memory halfway, 512 read 250,000 tokens. The other steps are estimates.
+    switch memory >> 30 {
+    case ..<12: return 256
+    case ..<24: return 512
+    case ..<48: return 1024
+    default: return 2048
+    }
+}
+
 public struct StackProfile: Codable {
     public var mainModel: String
     public var mainPort: String
@@ -60,6 +81,8 @@ public struct StackProfile: Codable {
     public var allowLAN: Bool
     public var extras: [ExtraModel]?  // absent in profiles saved before extra models
     public var maxTokens: String?  // absent in profiles saved before the longest answer setting
+    public var fullContext: Bool?  // absent in profiles saved before full context, like the next one
+    public var readChunkSize: String?
 }
 
 public final class ServerManager: ObservableObject {
@@ -118,6 +141,19 @@ public final class ServerManager: ObservableObject {
     @Published public var apcEnabled: Bool = UserDefaults.standard.object(forKey: "lai_apc") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(apcEnabled, forKey: "lai_apc")
+            syncStackConfig()
+        }
+    }
+    @Published public var fullContext: Bool = UserDefaults.standard.bool(forKey: "lai_full_context") {
+        didSet {
+            UserDefaults.standard.set(fullContext, forKey: "lai_full_context")
+            syncStackConfig()
+        }
+    }
+    /// Empty means automatic.
+    @Published public var readChunkSize: String = UserDefaults.standard.string(forKey: "lai_read_chunk") ?? "" {
+        didSet {
+            UserDefaults.standard.set(readChunkSize, forKey: "lai_read_chunk")
             syncStackConfig()
         }
     }
@@ -300,6 +336,8 @@ public final class ServerManager: ObservableObject {
             maxTokens = String(tokens)
         }
         if let apc = json["apc"] as? Bool { apcEnabled = apc }
+        if let full = json["full_context"] as? Bool { fullContext = full }
+        if let chunk = json["read_chunk"] { readChunkSize = Int("\(chunk)").map(String.init) ?? "" }
         if let logs = json["logs_dir"] as? String, !logs.isEmpty { logsDir = logs }
 
         if let main = json["main"] as? [String: Any] {
@@ -347,6 +385,9 @@ public final class ServerManager: ObservableObject {
         json["thinking_budget"] = thinkingBudget.trimmingCharacters(in: .whitespaces)
         json["max_tokens"] = maxTokens
         json["apc"] = apcEnabled
+        json["full_context"] = fullContext
+        let chunk = Int(readChunkSize.trimmingCharacters(in: .whitespaces)) ?? 0
+        json["read_chunk"] = chunk > 0 ? String(chunk) : "auto"
         json["logs_dir"] = expand(logsDir)
 
         var mainDict = (json["main"] as? [String: Any]) ?? [:]
@@ -576,15 +617,20 @@ public final class ServerManager: ObservableObject {
         var args = [
             "-m", serverModule, "--host", bindHost, "--port", mainPort.trimmingCharacters(in: .whitespaces), "--model", expand(mainModel),
         ]
+        let context = mainContext(size: mainKVSize, full: fullContext, model: expand(mainModel))
         if serverModule == "mlx_vlm.server" {
-            args += ["--max-kv-size", String(contextTokens(mainKVSize, default: 24576))]
+            args += ["--max-kv-size", String(context)]
             if !kvBits.isEmpty { args += ["--kv-bits", kvBits] }
             if !thinkingBudget.isEmpty { args += ["--thinking-budget", thinkingBudget] }
             args += ["--max-num-seqs", "1"]
+            if fullContext { args += ["--prefill-step-size", String(readChunk(readChunkSize))] }
         }
         args += splitFlags(mainExtraFlags)
         var env = ProcessInfo.processInfo.environment
-        if apcEnabled && serverModule == "mlx_vlm.server" {
+        // The engine gives up after 10 minutes, and a long text can take longer to read.
+        if fullContext, env["MLX_VLM_TOKEN_QUEUE_TIMEOUT"] == nil { env["MLX_VLM_TOKEN_QUEUE_TIMEOUT"] = "7200" }
+        // With full context, its memory check refuses long texts before reading them.
+        if apcEnabled && !fullContext && serverModule == "mlx_vlm.server" {
             env["APC_ENABLED"] = "1"
             env["APC_NUM_BLOCKS"] = "64"
             // Qwen's template drops the 4-token empty think block from past turns, so save the cache before it.
@@ -595,7 +641,7 @@ public final class ServerManager: ObservableObject {
             env["APC_CHECKPOINT_INTERVAL_TOKENS"] = "4096"
         }
         if serverModule == "mlx_vlm.server", maxTokens != "auto" || env["MLX_VLM_MAX_TOKENS"] == nil,
-            let limit = mlxMaxTokens(choice: maxTokens, contextSize: String(contextTokens(mainKVSize, default: 24576)))
+            let limit = mlxMaxTokens(choice: maxTokens, contextSize: String(context))
         {
             env["MLX_VLM_MAX_TOKENS"] = String(limit)
         }
@@ -815,6 +861,7 @@ public final class ServerManager: ObservableObject {
             routerEnabled = true
             embedEnabled = true
             mainKVSize = "24576"
+            fullContext = false
             startStack()
             statusMessage = startProblem ?? "Preset: Full 3-Port Stack"
         case "light":
@@ -828,6 +875,7 @@ public final class ServerManager: ObservableObject {
             routerEnabled = false
             embedEnabled = false
             mainKVSize = "32768"
+            fullContext = false
             stopRouter()
             stopEmbedder()
             startMain()
