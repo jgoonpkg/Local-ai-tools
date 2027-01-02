@@ -1,9 +1,7 @@
 import json
 import os
 import socket
-import sqlite3
 import sys
-from contextlib import contextmanager
 from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -12,13 +10,10 @@ APP_DIR = Path(__file__).resolve().parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-import memory_cli
 from web_tool import fetch_clean_page as _fetch_clean_page
 from doc_tool import read_pdf as _read_pdf
 
 mcp = MCPServer("local-ai-tools")
-
-NEAR_DUPLICATE_DISTANCE = 0.45
 
 
 def tool(fn):
@@ -38,139 +33,7 @@ def _compact(value) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-@contextmanager
-def _db():
-    path = Path(memory_cli.DB_PATH)
-    if not path.is_file():
-        raise ToolError(f"memory database not found at {path}; run app/init_db.py")
-    conn = None
-    try:
-        conn = memory_cli.connect()
-        yield conn
-    except memory_cli.EmbedderError as exc:
-        raise ToolError(str(exc)) from exc
-    except sqlite3.Error as exc:
-        raise ToolError(f"memory database error ({path}): {exc}") from exc
-    finally:
-        if conn is not None:
-            conn.close()
-
-
-def _embed(text: str, query: bool = False) -> bytes:
-    try:
-        return memory_cli.embed(text, query)
-    except memory_cli.EmbedderError as exc:
-        raise ToolError(str(exc)) from exc
-
-
-def _record(row) -> dict:
-    return {"id": row[0], "source": row[1], "category": row[2], "content": row[3]}
-
-
-def _check_range(name: str, value: int, low: int, high: int) -> None:
-    if not low <= value <= high:
-        raise ToolError(f"{name} must be between {low} and {high}")
-
-
 # --- TOOLS ---
-
-
-@tool
-def save_memory(content: str, source: str | None = None, category: str | None = None, id: int | None = None) -> str:
-    """Save one short note, preference or decision to local memory, or replace an existing one by passing its id. An exact duplicate is not saved twice; close matches are reported in "similar". Not for documents (use knowledge-mapper ingest_document)."""
-    content = content.strip()
-    if not content:
-        raise ToolError("content is empty")
-
-    with _db() as conn:
-        if id is not None:
-            row = conn.execute("SELECT source, category FROM documents WHERE id = ?", (id,)).fetchone()
-            if not row:
-                raise ToolError(f"memory #{id} not found")
-            source, category = source or row[0], category or row[1]
-        source, category = source or "user", category or "general"
-        if category == "all":
-            raise ToolError('"all" is reserved for filtering; choose another category')
-
-        key = " ".join(content.split())
-        for other_id, other in conn.execute("SELECT id, content FROM documents"):
-            if other_id != id and " ".join(other.split()) == key:
-                if id is None:
-                    return _compact({"status": "duplicate", "id": other_id})
-                raise ToolError(f"memory #{other_id} already has this content; delete one of them instead")
-
-        blob = _embed(content)
-        similar = [
-            r[0]
-            for r in memory_cli.nearest(conn, blob, 4, *memory_cli.scope(None, None, True))
-            if r[0] != id and r[4] <= NEAR_DUPLICATE_DISTANCE
-        ][:3]
-
-        if id is None:
-            cur = conn.execute(
-                "INSERT INTO documents(source, category, content) VALUES (?, ?, ?)",
-                (source, category, content),
-            )
-            saved, status = cur.lastrowid, "saved"
-        else:
-            conn.execute(
-                "UPDATE documents SET source = ?, category = ?, content = ? WHERE id = ?",
-                (source, category, content, id),
-            )
-            conn.execute("DELETE FROM vec_items WHERE rowid = ?", (id,))
-            saved, status = id, "updated"
-        conn.execute("INSERT INTO vec_items(rowid, embedding) VALUES (?, ?)", (saved, blob))
-        conn.commit()
-
-    result = {"status": status, "id": saved, "category": category}
-    if similar:
-        result["similar"] = similar
-    return _compact(result)
-
-
-@tool
-def search_memory(query: str, k: int = 5, category: str | None = None, source: str | None = None) -> str:
-    """Search short saved notes, preferences and decisions by meaning and shared words (best first). Imported git commits are skipped unless category="commit" or "all". source matches by prefix, e.g. "commit:repo". For document citations use knowledge-mapper query_graph."""
-    if not query.strip():
-        raise ToolError("query is empty")
-    _check_range("k", k, 1, 50)
-    with _db() as conn:
-        rows = memory_cli.nearest(
-            conn, _embed(query, query=True), k, *memory_cli.scope(category, source, True), query=query
-        )
-    return _compact([{**_record(r), "distance": round(r[4], 3)} for r in rows])
-
-
-@tool
-def list_memories(
-    limit: int = 20, category: str | None = None, source: str | None = None, before_id: int | None = None
-) -> str:
-    """List saved memories newest first (all categories), without the embedder. Page with before_id; source matches by prefix."""
-    _check_range("limit", limit, 1, 100)
-    where, params = memory_cli.scope(category, source, False)
-    if before_id is not None:
-        where += (" AND " if where else "WHERE ") + "d.id < ?"
-        params.append(before_id)
-    with _db() as conn:
-        rows = conn.execute(
-            f"SELECT d.id, d.source, d.category, d.content FROM documents d {where} ORDER BY d.id DESC LIMIT ?",
-            (*params, limit + 1),
-        ).fetchall()
-    more = len(rows) > limit
-    rows = rows[:limit]
-    return _compact({"memories": [_record(r) for r in rows], "next_before_id": rows[-1][0] if more else None})
-
-
-@tool
-def delete_memory(memory_id: int) -> str:
-    """Permanently delete one saved memory by id."""
-    with _db() as conn:
-        conn.execute("DELETE FROM vec_items WHERE rowid = ?", (memory_id,))
-        cur = conn.execute("DELETE FROM documents WHERE id = ?", (memory_id,))
-        conn.commit()
-    if not cur.rowcount:
-        raise ToolError(f"memory #{memory_id} not found")
-    return f"Deleted memory #{memory_id}"
 
 
 @tool
@@ -196,20 +59,6 @@ def read_pdf(
 # --- RESOURCES ---
 
 
-@mcp.resource("memory://recent")
-def recent_memories_resource() -> str:
-    """Latest 10 saved memories (commits excluded), each cut to 200 characters."""
-    try:
-        with _db() as conn:
-            rows = conn.execute(
-                "SELECT id, source, category, content FROM documents WHERE category != 'commit' "
-                "ORDER BY id DESC LIMIT 10"
-            ).fetchall()
-    except ToolError as exc:
-        return _compact({"error": str(exc)})
-    return _compact([_record((r[0], r[1], r[2], r[3][:200])) for r in rows])
-
-
 def _stack_ports() -> dict[str, int]:
     cfg_path = Path(os.environ.get("LOCAL_AI_CONFIG", "~/.config/local-ai/stack.json")).expanduser()
     ports = {"main": 8080, "router": 8081, "embedder": 8082}
@@ -227,18 +76,14 @@ def _stack_ports() -> dict[str, int]:
 
 @mcp.resource("stack://status")
 def stack_status_resource() -> str:
-    """Live local AI stack port and memory DB status."""
+    """Live local AI stack port status."""
     ports = _stack_ports()
-    result: dict[str, object] = {
-        role: {"port": ports[key], "open": _port_open(ports[key])}
-        for role, key in (("main_lm", "main"), ("router", "router"), ("embedder", "embedder"))
-    }
-    try:
-        with _db() as conn:
-            result["saved_memories"] = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
-    except ToolError as exc:
-        result["db_error"] = str(exc)
-    return _compact(result)
+    return _compact(
+        {
+            role: {"port": ports[key], "open": _port_open(ports[key])}
+            for role, key in (("main_lm", "main"), ("router", "router"), ("embedder", "embedder"))
+        }
+    )
 
 
 if __name__ == "__main__":

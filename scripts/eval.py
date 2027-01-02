@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Retrieval evaluation harness for local-ai-tools."""
+"""Retrieval evaluation harness for the command-line memory (app/memory_cli.py)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 import init_db
-import mcp_server as server
 import memory_cli
 
 DIM = 384
@@ -88,15 +87,14 @@ def seed_fixture_db(db_path: str, corpus: list[dict], dim: int = DIM) -> tuple[d
     )
     conn.execute(f"CREATE VIRTUAL TABLE vec_items USING vec0(embedding float[{dim}])")
     conn.commit()
-    conn.close()
 
     key_to_id: dict[str, int] = {}
     id_to_key: dict[int, str] = {}
     for row in corpus:
-        res = json.loads(server.save_memory(row["content"], source=row["source"], category=row["category"]))
-        mid = int(res["id"])
+        mid = memory_cli.save(conn, row["content"], row["source"], row["category"])
         key_to_id[row["key"]] = mid
         id_to_key[mid] = row["key"]
+    conn.close()
     return key_to_id, id_to_key
 
 
@@ -120,19 +118,23 @@ def evaluate_case(case: dict, key_to_id: dict[str, int], id_to_key: dict[int, st
     require_source_prefix = case.get("require_source_prefix")
 
     t0 = time.perf_counter()
-    hits = json.loads(server.search_memory(case["query"], k=k, category=category, source=source))
+    conn = memory_cli.connect()
+    try:
+        hits = memory_cli.search(conn, case["query"], k, category, source)
+    finally:
+        conn.close()
     latency_ms = (time.perf_counter() - t0) * 1000.0
 
-    hit_ids = [int(h["id"]) for h in hits]
+    hit_ids = [h[0] for h in hits]
     hit_keys = [id_to_key.get(i, str(i)) for i in hit_ids]
 
     filter_ok = True
-    for h in hits:
-        if h["category"] in forbid_categories:
+    for _, hit_source, hit_category, *_ in hits:
+        if hit_category in forbid_categories:
             filter_ok = False
-        if require_category and h["category"] != require_category:
+        if require_category and hit_category != require_category:
             filter_ok = False
-        if require_source_prefix and not h["source"].startswith(require_source_prefix):
+        if require_source_prefix and not hit_source.startswith(require_source_prefix):
             filter_ok = False
 
     hit1 = None

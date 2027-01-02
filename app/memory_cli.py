@@ -198,25 +198,28 @@ def nearest(conn, blob: bytes, k: int, where: str, params: list, query: str = ""
     return rows[:k]
 
 
+def save(conn, content: str, source: str = "user", category: str = "general") -> int:
+    blob = embed(content)
+    check_model(conn, blob)
+    cur = conn.execute("INSERT INTO documents(source, category, content) VALUES (?, ?, ?)", (source, category, content))
+    conn.execute("INSERT INTO vec_items(rowid, embedding) VALUES (?, ?)", (cur.lastrowid, blob))
+    conn.commit()
+    return cur.lastrowid
+
+
+def search(conn, query: str, k: int = 5, category: str | None = None, source: str | None = None) -> list:
+    return nearest(conn, embed(query, query=True), k, *scope(category, source, True), query=query)
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     conn = connect()
     if cmd == "save":
         source, category, content = sys.argv[2], sys.argv[3], sys.argv[4]
         try:
-            blob = embed(content)
+            print(f"Saved memory #{save(conn, content, source, category)} [{category}]")
         except EmbedderError as exc:
             sys.exit(str(exc))
-        try:
-            check_model(conn, blob)
-        except ModelMismatch as exc:
-            sys.exit(str(exc))
-        cur = conn.execute(
-            "INSERT INTO documents(source, category, content) VALUES (?, ?, ?)", (source, category, content)
-        )
-        conn.execute("INSERT INTO vec_items(rowid, embedding) VALUES (?, ?)", (cur.lastrowid, blob))
-        conn.commit()
-        print(f"Saved memory #{cur.lastrowid} [{category}]")
     elif cmd == "search":
         query = sys.argv[2]
         k = int(sys.argv[3]) if len(sys.argv) > 3 else 5
@@ -226,12 +229,8 @@ if __name__ == "__main__":
         if not 1 <= k <= 50:
             sys.exit("k must be between 1 and 50")
         try:
-            blob = embed(query, query=True)
+            rows = search(conn, query, k, category)
         except EmbedderError as exc:
-            sys.exit(str(exc))
-        try:
-            rows = nearest(conn, blob, k, *scope(category, None, True), query=query)
-        except ModelMismatch as exc:
             sys.exit(str(exc))
         print(
             json.dumps(
