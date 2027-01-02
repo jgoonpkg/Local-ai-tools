@@ -28,7 +28,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(extra, local_worker.WRITE_TOOLS)
 
     def test_dangerous_tools_and_overwrites_are_refused(self):
-        self.assertFalse({"ask", "delete_memory", "remove_document"} & names(local_worker.select_tools(True)))
+        self.assertFalse({"remove_document"} & names(local_worker.select_tools(True)))
         self.assertTrue(local_worker.overwrites({"id": 3}))
         self.assertTrue(local_worker.overwrites({"replace": True}))
         self.assertFalse(local_worker.overwrites({"content": "x"}))

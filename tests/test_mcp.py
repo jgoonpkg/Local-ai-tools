@@ -1,9 +1,9 @@
+import asyncio
 import hashlib
 import http.server
 import json
 import os
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
@@ -81,36 +81,21 @@ class MemoryTests(unittest.TestCase):
         )
         conn.execute(f"CREATE VIRTUAL TABLE vec_items USING vec0(embedding float[{DIM}])")
         conn.commit()
-        conn.close()
+        self.addCleanup(conn.close)
+        self.conn = conn
 
     def save(self, content, **kw):
-        return json.loads(server.save_memory(content, **kw))
+        return memory_cli.save(self.conn, content, **kw)
 
-    def vectors(self, rowid):
-        conn = memory_cli.connect()
-        try:
-            return conn.execute("SELECT embedding FROM vec_items WHERE rowid = ?", (rowid,)).fetchall()
-        finally:
-            conn.close()
-
-    def test_duplicate_is_not_saved_twice(self):
-        first = self.save("I prefer tabs")
-        again = self.save("  I   prefer tabs ")
-        self.assertEqual(again, {"status": "duplicate", "id": first["id"]})
-
-    def test_update_by_id_keeps_metadata_and_reembeds(self):
-        mid = self.save("old", category="pref", source="me")["id"]
-        self.assertEqual(self.save("new", id=mid)["status"], "updated")
-        (row,) = json.loads(server.list_memories())["memories"]
-        self.assertEqual((row["content"], row["category"], row["source"]), ("new", "pref", "me"))
-        ((blob,),) = self.vectors(mid)
-        self.assertAlmostEqual(struct.unpack(f"{DIM}f", blob)[0], vector("new")[0], places=5)
+    def search(self, query, **kw):
+        """Rows of (id, source, category, content, distance)."""
+        return memory_cli.search(self.conn, query, **kw)
 
     def test_commits_skipped_unless_requested(self):
         self.save("a note")
         for i in range(8):
             self.save(f"commit {i}", category="commit", source=f"commit:repo:{i}")
-        cats = lambda **kw: {r["category"] for r in json.loads(server.search_memory("commit 1", k=20, **kw))}
+        cats = lambda **kw: {r[2] for r in self.search("commit 1", k=20, **kw)}
         self.assertEqual(cats(), {"general"})
         self.assertEqual(cats(category="commit"), {"commit"})
         self.assertEqual(cats(source="commit:repo"), {"commit"})
@@ -120,15 +105,15 @@ class MemoryTests(unittest.TestCase):
         for i in range(10):
             self.save(f"filler {i}")
         self.save("needle", category="rare")
-        hits = json.loads(server.search_memory("filler 1", k=1, category="rare"))
-        self.assertEqual([h["content"] for h in hits], ["needle"])
+        hits = self.search("filler 1", k=1, category="rare")
+        self.assertEqual([h[3] for h in hits], ["needle"])
 
     def test_shared_word_outranks_vector_order(self):
         for i in range(10):
             self.save(f"filler {i}")
         self.save("free hosted runners stall")
-        hits = json.loads(server.search_memory("why do the runners block merging", k=1))
-        self.assertEqual([h["content"] for h in hits], ["free hosted runners stall"])
+        hits = self.search("why do the runners block merging", k=1)
+        self.assertEqual([h[3] for h in hits], ["free hosted runners stall"])
 
     def cli(self, *args, url=None):
         env = {**os.environ, "LOCAL_AI_DB": self.db, "EMBED_URL": url or f"http://127.0.0.1:{self.port}/v1/embeddings"}
@@ -137,7 +122,7 @@ class MemoryTests(unittest.TestCase):
             [sys.executable, memory_cli.__file__, *args], env=env, capture_output=True, text=True, timeout=30
         )
 
-    def test_cli_search_matches_search_memory(self):
+    def test_cli_search_matches_search(self):
         for i in range(10):
             self.save(f"filler {i}")
         self.save("free hosted runners stall")
@@ -148,7 +133,7 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertEqual(
                 [r["id"] for r in json.loads(out.stdout)],
-                [r["id"] for r in json.loads(server.search_memory(query, k=3, **kw))],
+                [r[0] for r in self.search(query, k=3, **kw)],
             )
 
     def test_cli_embedder_offline(self):
@@ -158,26 +143,7 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual((out.returncode, out.stdout), (1, ""))
             self.assertRegex(out.stderr, "embedder offline.*start-ai")
             self.assertNotIn("Traceback", out.stderr)
-        self.assertEqual(json.loads(server.list_memories())["memories"], [])
-
-    def test_list_pagination(self):
-        for i in range(5):
-            self.save(f"n{i}")
-        page = json.loads(server.list_memories(limit=2))
-        nxt = json.loads(server.list_memories(limit=10, before_id=page["next_before_id"]))
-        self.assertEqual(len(page["memories"]) + len(nxt["memories"]), 5)
-        self.assertIsNone(nxt["next_before_id"])
-
-    def test_bad_input(self):
-        for call in (
-            lambda: server.save_memory("  "),
-            lambda: server.search_memory(""),
-            lambda: server.search_memory("x", k=0),
-            lambda: server.save_memory("x", id=99),
-            lambda: server.delete_memory(99),
-        ):
-            with self.assertRaises(ToolError):
-                call()
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM documents").fetchone(), (0,))
 
     def test_only_qwen3_queries_get_the_instruction(self):
         sent = []
@@ -188,22 +154,14 @@ class MemoryTests(unittest.TestCase):
                     memory_cli.embed("saved")
         self.assertEqual(sent, [memory_cli.QUERY_INSTRUCTION + "q", "saved", "q", "saved"])
 
-    def test_embedder_offline(self):
-        self.save("kept")
-        with mock.patch.object(memory_cli, "EMBED_URL", f"http://127.0.0.1:{closed_port()}/v1/embeddings"):
-            for call in (lambda: server.save_memory("x"), lambda: server.search_memory("x")):
-                with self.assertRaisesRegex(ToolError, "embedder offline.*start-ai"):
-                    call()
-            self.assertIn("kept", server.list_memories())
 
-    def test_missing_database_is_not_created(self):
-        missing = str(Path(self.dir.name) / "nope.db")
-        with mock.patch.object(memory_cli, "DB_PATH", missing):
-            with self.assertRaisesRegex(ToolError, "init_db"):
-                server.list_memories()
-            self.assertIn("db_error", json.loads(server.stack_status_resource()))
-            self.assertIn("error", json.loads(server.recent_memories_resource()))
-        self.assertFalse(os.path.exists(missing))
+class ServerTests(unittest.TestCase):
+    def test_only_the_page_and_pdf_tools_are_offered(self):
+        tools = asyncio.run(server.mcp.list_tools())
+        self.assertEqual({t.name for t in tools}, {"fetch_clean_page", "read_pdf"})
+
+    def test_status_lists_the_three_servers(self):
+        self.assertEqual(set(json.loads(server.stack_status_resource())), {"main_lm", "router", "embedder"})
 
 
 class PageTests(unittest.TestCase):
